@@ -60,7 +60,7 @@ def evaluate(directory, go_status):
     base = validate_grype(directory / "base-vulnerabilities.json", base_version)
     final = validate_grype(directory / "vulnerabilities.json", candidate_version)
     for name in ("sbom.cdx.json", "rpm-inventory.tsv", "scan-coverage.txt",
-                 "govulncheck-tailscale.txt", "govulncheck-tailscaled.txt", "tailscale-build.txt"):
+                 "govulncheck-tailscale.txt", "govulncheck-tailscaled.txt", "tailscale-build.txt", "fedora-go-diagnostics.txt"):
         require((directory / name).stat().st_size > 0, f"Empty evidence: {name}")
     blocked = blocking(final)
     base_keys = {identity(match) for match in blocking(base)}

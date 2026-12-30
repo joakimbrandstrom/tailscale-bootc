@@ -258,7 +258,8 @@ had known vulnerabilities in embedded Go 1.27.4 and golang.org/x/net 0.62.0;
 updating a separate Go RPM could not patch an already-compiled binary.
 
 This project builds the same upstream OSS release using Go 1.27.5 and a
-minimum x/net 0.64.0, keeping newer upstream dependencies if present. The
+minimum x/net 0.64.0 and github.com/pkg/sftp 1.13.13 (GO-2026-7077),
+keeping newer upstream dependencies if present. The
 upstream tag must resolve to the pinned commit. Go's normal module checksum
 verification is enabled; build metadata and the actual dependency patch are
 retained. Only the two binaries, upstream systemd unit, defaults, and
@@ -267,8 +268,8 @@ project-built OSS binary, not an official Tailscale RPM. No compiler is
 required in the VM.
 
 The `Containerfile` pins the source version and commit. Renovate can propose
-reviewed updates to the paired tag/commit, Go image, x/net minimum and
-scanner versions **if Renovate is installed and enabled for the repository**.
+reviewed updates to the paired tag/commit, Go image, x/net and
+sftp minimums, and scanner versions **if Renovate is installed and enabled for the repository**.
 Review the dependency delta and CI before merging; the daily rebuild does
 not blindly follow a moving Tailscale Git tag. When upstream includes the
 fixes, remove any unnecessary local dependency override.
@@ -289,12 +290,16 @@ The signed release (or clearly marked isolated-test artifact) retains:
 - `govulncheck-tailscale.txt` and `govulncheck-tailscaled.txt`
 - `tailscale-build.txt` (upstream commit, compiler, module versions and patch),
   `rpm-inventory.tsv` and `scan-coverage.txt`
+- `fedora-go-diagnostics.txt` (supplemental symbol-level checks and file hashes
+  for inherited Fedora Go executables, not a basis for ignoring module matches)
 
 Do not use a successful scan to infer full security coverage. New upstream
 findings can block future stable images. Never delete OSTree storage to
 silence alerts or bypass the gate; update/rebuild the affected upstream
 components and run CI again.
 
+The image includes a bootc install configuration declaring XFS as its
+underlying root filesystem; this is required for the image-builder manifest.
 Cloud-init does not try to resize the immutable root filesystem. Configure
 disk size using image-builder or Proxmox and manage underlying writable
 storage expansion separately.

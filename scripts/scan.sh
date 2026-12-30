@@ -9,13 +9,15 @@ go_image=${GO_IMAGE:-docker.io/library/golang:1.27.5}
 mkdir -p "$output"
 output=$(realpath "$output")
 # Never allow a previous scan pass or report to authorize a new build.
-rm -f "$output"/{scan-gate-passed,scan-gate-blocked,vulnerabilities.json,base-vulnerabilities.json,sbom.cdx.json,sbom.syft.json,base-sbom.syft.json,blocking-vulnerabilities.json,govulncheck-tailscale.txt,govulncheck-tailscaled.txt,scan-coverage.txt,rpm-inventory.tsv,tailscale-build.txt}
+rm -f "$output"/{scan-gate-passed,scan-gate-blocked,vulnerabilities.json,base-vulnerabilities.json,sbom.cdx.json,sbom.syft.json,base-sbom.syft.json,blocking-vulnerabilities.json,govulncheck-tailscale.txt,govulncheck-tailscaled.txt,scan-coverage.txt,rpm-inventory.tsv,tailscale-build.txt,fedora-go-diagnostics.txt}
 image_id=$(sudo podman image inspect --format '{{.Id}}' "$image")
 base_ref=$(sudo podman image inspect --format '{{index .Labels "org.opencontainers.image.base.name"}}' "$image")
 [[ "$base_ref" =~ ^quay\.io/fedora/fedora-bootc@sha256:[a-f0-9]{64}$ ]]
 
 sudo podman run --rm --entrypoint /usr/bin/rpm "$image" -qa \
   --qf '%{NAME}\t%{EPOCHNUM}:%{VERSION}-%{RELEASE}.%{ARCH}\n' | sort > "$output/rpm-inventory.tsv"
+echo "Fedora RPMs associated with the previous inherited findings:"
+grep -E '^(podman|podman-remote|skopeo|toolbox|python3-oauthlib)[[:space:]]' "$output/rpm-inventory.tsv" || true
 {
   sudo podman run --rm --entrypoint /usr/bin/cat "$image" /etc/os-release
   printf '\nImage ID: %s\nUpstream base: %s\n' "$image_id" "$base_ref"
@@ -71,13 +73,22 @@ container=$(sudo podman create "$image")
 sudo podman cp "$container:/usr/bin/tailscale" "$scratch/bin/tailscale"
 sudo podman cp "$container:/usr/sbin/tailscaled" "$scratch/bin/tailscaled"
 sudo podman cp "$container:/usr/share/tailscale-build" "$scratch/build"
+# Diagnostic-only symbol checks on known base executables. The complete Grype
+# module-level report and release threshold remain unchanged. Preserve exact
+# executable hashes so the results can be correlated with OSTree objects.
+mkdir -p "$scratch/base-bin"
+for path in /usr/bin/podman /usr/bin/skopeo /usr/bin/toolbox /usr/libexec/podman/quadlet /usr/libexec/podman/rootlessport; do
+  if sudo podman run --rm --entrypoint /usr/bin/test "$image" -f "$path"; then
+    sudo podman cp "$container:$path" "$scratch/base-bin/$(basename "$path")"
+  fi
+done
 sudo sh -c 'cat "$1/source.txt" "$1/tailscale.buildinfo" "$1/tailscaled.buildinfo" "$1/dependency.patch"' _ "$scratch/build" > "$output/tailscale-build.txt"
 
 # Govulncheck's text output returns 3 for confirmed findings (1/2 for
 # tool/usage errors). Do not mistake a failed installation/network for a finding.
 go_status=0
 sudo podman run --rm --pull=newer \
-  -e GOTOOLCHAIN=local -v "$scratch/bin:/scan:ro" -v "$output:/results" "$go_image" \
+  -e GOTOOLCHAIN=local -v "$scratch/bin:/scan:ro" -v "$scratch/base-bin:/base-bin:ro" -v "$output:/results" "$go_image" \
   bash -euc '
     go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
     blocked=0
@@ -91,6 +102,20 @@ sudo podman run --rm --pull=newer \
         *) exit 1 ;;
       esac
     done
+    # Do not silently downgrade module-level matches based on this evidence.
+    # Record tool status separately for manual review of the upstream findings.
+    {
+      echo "Supplemental symbol checks for installed Fedora executables"
+      for binary in /base-bin/*; do
+        [[ -f "$binary" ]] || continue
+        echo "=== $(basename "$binary") ==="
+        sha256sum "$binary"
+        rc=0
+        govulncheck -mode=binary "$binary" || rc=$?
+        echo "govulncheck exit: $rc"
+      done
+    } > /results/fedora-go-diagnostics.txt 2>&1
+    cat /results/fedora-go-diagnostics.txt
     exit "$blocked"
   ' || go_status=$?
 [[ "$go_status" == 0 || "$go_status" == 23 ]] || { echo "Govulncheck failed; publication blocked." >&2; exit 1; }

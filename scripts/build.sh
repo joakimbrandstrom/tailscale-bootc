@@ -15,3 +15,6 @@ sudo podman run --rm --entrypoint /usr/bin/rpm "$image" -q \
   qemu-guest-agent cloud-init openssh-server
 sudo podman run --rm --entrypoint /usr/bin/tailscale "$image" version
 sudo podman run --rm --entrypoint /usr/sbin/tailscaled "$image" --version
+# Fail early if the disk builder cannot discover the required root filesystem.
+sudo podman run --rm --entrypoint /usr/bin/bootc "$image" install print-configuration |
+  jq -e '(.filesystem.root.type // ."root-fs-type") == "xfs"'

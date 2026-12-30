@@ -4,10 +4,11 @@ FROM docker.io/library/golang:1.27.5 AS tailscale-builder
 ARG TAILSCALE_VERSION=v1.106.6
 ARG TAILSCALE_COMMIT=bd219a1824803eebe7d61aa7454d94c684f2d22d
 ARG XNET_VERSION=v0.64.0
+ARG SFTP_VERSION=v1.13.13
 ENV GOTOOLCHAIN=local CGO_ENABLED=0
 WORKDIR /src
 COPY build/build-tailscale.sh /build-tailscale.sh
-RUN bash /build-tailscale.sh "$TAILSCALE_VERSION" "$TAILSCALE_COMMIT" "$XNET_VERSION"
+RUN bash /build-tailscale.sh "$TAILSCALE_VERSION" "$TAILSCALE_COMMIT" "$XNET_VERSION" "$SFTP_VERSION"
 
 FROM ${BASE_IMAGE}
 ARG BASE_IMAGE
@@ -25,6 +26,7 @@ RUN dnf -y upgrade --refresh && \
 COPY --from=tailscale-builder /out/root/ /
 COPY config/90-tailscale-forwarding.conf /usr/lib/sysctl.d/90-tailscale-forwarding.conf
 COPY config/99-appliance.cfg /etc/cloud/cloud.cfg.d/99-appliance.cfg
+COPY config/90-appliance-install.toml /usr/lib/bootc/install/90-appliance-install.toml
 COPY config/00-appliance.conf /etc/ssh/sshd_config.d/00-appliance.conf
 
 # The upstream systemd unit is kept, including persistent /var/lib/tailscale.

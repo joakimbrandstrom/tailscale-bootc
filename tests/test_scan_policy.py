@@ -29,7 +29,7 @@ class PolicyTest(unittest.TestCase):
         self.grype("base-vulnerabilities.json", [match("High", "fixed")])
         self.grype("vulnerabilities.json", [])
         for name in ("sbom.cdx.json", "rpm-inventory.tsv", "scan-coverage.txt",
-                     "govulncheck-tailscale.txt", "govulncheck-tailscaled.txt", "tailscale-build.txt"):
+                     "govulncheck-tailscale.txt", "govulncheck-tailscaled.txt", "tailscale-build.txt", "fedora-go-diagnostics.txt"):
             (self.directory / name).write_text("fixture")
 
     def write(self, name, data):

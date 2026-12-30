@@ -1,0 +1,4 @@
+# The Fedora base does not declare a default root filesystem for image-builder.
+# XFS is the underlying writable filesystem; bootc still manages the OS image.
+[install.filesystem.root]
+type = "xfs"

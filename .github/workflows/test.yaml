@@ -51,6 +51,7 @@ jobs:
             dist/govulncheck-tailscale.txt
             dist/govulncheck-tailscaled.txt
             dist/tailscale-build.txt
+            dist/fedora-go-diagnostics.txt
           if-no-files-found: ignore
           retention-days: 7
       - name: Enforce vulnerability gate
