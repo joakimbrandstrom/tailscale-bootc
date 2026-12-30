@@ -1,8 +1,17 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Local build reference; use an explicit remote update target in disk.sh.
 image=${1:-localhost/tailscale-bootc:dev}
-sudo podman build --pull=always --tag "$image" .
+# Keep the exact upstream base for the baseline scan. A moving tag is resolved
+# before the build; the final image records the immutable source reference.
+base=$(sed -n 's/^ARG BASE_IMAGE=//p' Containerfile)
+test -n "$base"
+sudo podman pull "$base"
+digest=$(sudo podman image inspect --format '{{.Digest}}' "$base")
+[[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+base_ref="${base%:*}@$digest"
+sudo podman build --pull=always --layers=false --build-arg "BASE_IMAGE=$base_ref" --tag "$image" .
 sudo podman run --rm --entrypoint /usr/bin/rpm "$image" -q \
-  tailscale qemu-guest-agent cloud-init openssh-server
+  qemu-guest-agent cloud-init openssh-server
+sudo podman run --rm --entrypoint /usr/bin/tailscale "$image" version
+sudo podman run --rm --entrypoint /usr/sbin/tailscaled "$image" --version

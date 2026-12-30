@@ -32,7 +32,7 @@ ssh_pwauth: false
 CLOUD
 printf 'instance-id: smoke-test\nlocal-hostname: smoke-test\n' > "$tmp/meta-data"
 cloud-localds "$tmp/seed.iso" "$tmp/user-data" "$tmp/meta-data"
-# CentOS Stream 10 requires x86-64-v3. Use host CPU with KVM; QEMU's max
+# Use host CPU with KVM; QEMU's max
 # model is the TCG fallback for runners without usable nested virtualization.
 accel=(-accel tcg -cpu max)
 if [[ -r /dev/kvm && -w /dev/kvm ]]; then

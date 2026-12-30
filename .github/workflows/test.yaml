@@ -11,7 +11,7 @@ concurrency:
 jobs:
   test:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 90
     env:
       LOCAL_IMAGE: localhost/tailscale-bootc:ci
       UPDATE_IMAGE: ghcr.io/joakimbrandstrom/tailscale-bootc:stable
@@ -45,6 +45,12 @@ jobs:
             dist/blocking-vulnerabilities.json
             dist/rpm-inventory.tsv
             dist/scan-coverage.txt
+            dist/base-vulnerabilities.json
+            dist/base-sbom.syft.json
+            dist/sbom.syft.json
+            dist/govulncheck-tailscale.txt
+            dist/govulncheck-tailscaled.txt
+            dist/tailscale-build.txt
           if-no-files-found: ignore
           retention-days: 7
       - name: Enforce vulnerability gate

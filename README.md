@@ -9,8 +9,8 @@ before the first downloadable VM image and stable OCI image are available.
 
 ## What's included
 
-- CentOS Stream 10 bootc x86_64 base (CPU must support x86-64-v3).
-- Tailscale stable RPM, started as a native systemd service.
+- Fedora 45 bootc x86_64 base with current Fedora package updates.
+- Tailscale built from a reviewed upstream stable source tag and commit, with patched Go dependencies, started as a native systemd service.
 - IPv4 and IPv6 forwarding; SELinux remains enforcing.
 - QEMU guest agent and Cloud-init (NoCloud / ConfigDrive).
 - SSH public-key access; password authentication and direct root login disabled.
@@ -27,7 +27,7 @@ before the first downloadable VM image and stable OCI image are available.
    the signature and checksums before using the disk (see below).
 3. Decompress with `unzstd tailscale-bootc-x86_64.qcow2.zst`.
 4. Create a VM (suggested starting point: 1–2 vCPU, 2–4 GiB RAM, 16+ GiB disk).
-   Use CPU type `host` or another x86-64-v3 compatible model.
+   Use CPU type `host` or a compatible x86_64 CPU model.
    Import the QCOW2 as the boot disk, use a VirtIO network device, enable the
    QEMU guest agent and attach a Cloud-init drive. Use the same boot mode as
    the tested disk (legacy BIOS in the CI QEMU test).
@@ -104,9 +104,12 @@ credentials on each deployment).
 
 ## OS updates
 
-Pushes to main and a weekly schedule rebuild the image from the moving CentOS
-base and Tailscale's stable RPM repository. Only an image passing the build,
-scan and QEMU checks is signed and promoted to `stable`.
+Pushes to main and a daily schedule rebuild the image from the current Fedora
+bootc base and Fedora package updates. Tailscale is built from a pinned, reviewed
+upstream release (see below). Only an image passing the build, vulnerability
+checks and QEMU checks is signed and promoted to `stable`.
+A new upstream Fedora major version requires an evaluated upgrade; do not
+assume indefinite support for Fedora 45.
 
 On the VM:
 
@@ -223,9 +226,11 @@ channel, and packet forwarding across isolated virtual interfaces. It does
 not authenticate to Tailscale or test real tailnet grants, exit nodes,
 throughput or Proxmox/UniFi integration.
 
-The detected-vulnerability gate blocks fixable HIGH and CRITICAL findings.
-Unfixed issues remain in the full vulnerability report. Scanner errors also
-block publication. Functional disk-building and QEMU tests continue after
+The release gate blocks fixable HIGH and CRITICAL Grype matches **and** any
+vulnerability findings reported by Govulncheck on the two shipped Tailscale
+binaries. Unfixed and lower-severity Grype issues remain in the full report.
+Missing Fedora/RPM coverage, empty evidence, unexpected ignored matches and
+scanner errors also block publication. Functional disk-building and QEMU tests continue after
 a scan failure so independent boot problems are visible in the same run.
 The final gate fails the workflow and blocks signing and publication unless
 the exact image passed the scan.
@@ -246,20 +251,53 @@ tailnet or access sensitive networks; its configured stable update reference
 may not exist yet. The workflow deliberately remains red at the vulnerability
 gate. Wait for a signed stable release before deploying the router.
 
-The first pipeline on December 30, 2026 passed the container build but
-reported HIGH-severity Go and Go-module findings in the upstream base and
-the official Tailscale 1.106.6 RPM. A fix to a Go library in Trivy does not
-necessarily mean a fixed vendor RPM is available. The project does not
-silence those findings or substitute an unreviewed build.
+## Supply-chain and vulnerability remediation
 
-**Coverage limitation:** [Trivy does not support CentOS Stream OS vulnerability
-matching](https://trivy.dev/docs/latest/guide/coverage/os/). A pass of the
-detected-vulnerability gate is therefore not a full OS vulnerability
-assessment. The workflow retains `rpm-inventory.tsv` (the installed RPMs)
-and `scan-coverage.txt` alongside the SBOM, full vulnerability report and
-`blocking-vulnerabilities.json`. Review the RPM inventory against vendor
-advisories independently; evaluate a supported distribution/scanner before
-claiming complete OS vulnerability coverage.
+The initial CentOS Stream build used the vendor Tailscale 1.106.6 RPM. It
+had known vulnerabilities in embedded Go 1.27.4 and golang.org/x/net 0.62.0;
+updating a separate Go RPM could not patch an already-compiled binary.
+
+This project builds the same upstream OSS release using Go 1.27.5 and a
+minimum x/net 0.64.0, keeping newer upstream dependencies if present. The
+upstream tag must resolve to the pinned commit. Go's normal module checksum
+verification is enabled; build metadata and the actual dependency patch are
+retained. Only the two binaries, upstream systemd unit, defaults, and
+license/build records are copied into the runtime image. This is a
+project-built OSS binary, not an official Tailscale RPM. No compiler is
+required in the VM.
+
+The `Containerfile` pins the source version and commit. Renovate can propose
+reviewed updates to the paired tag/commit, Go image, x/net minimum and
+scanner versions **if Renovate is installed and enabled for the repository**.
+Review the dependency delta and CI before merging; the daily rebuild does
+not blindly follow a moving Tailscale Git tag. When upstream includes the
+fixes, remove any unnecessary local dependency override.
+
+Syft produces an inventory and CycloneDX SBOM. Grype scans an exact,
+digest-resolved unmodified Fedora base and the final squashed image against
+the same database. Both reports include finding locations; comparison
+distinguishes existing base findings from candidate package versions without
+excluding OSTree objects. CI verifies that both scanners recognize Fedora and
+that an RPM inventory is present. Govulncheck evaluates the exact CLI and
+daemon binaries copied out of the candidate image; neither finding count nor
+a clean scan proves exploitability or absence of all vulnerabilities.
+
+The signed release (or clearly marked isolated-test artifact) retains:
+
+- `vulnerabilities.json`, `blocking-vulnerabilities.json` and `base-vulnerabilities.json`
+- `sbom.cdx.json`, `sbom.syft.json`, `base-sbom.syft.json`
+- `govulncheck-tailscale.txt` and `govulncheck-tailscaled.txt`
+- `tailscale-build.txt` (upstream commit, compiler, module versions and patch),
+  `rpm-inventory.tsv` and `scan-coverage.txt`
+
+Do not use a successful scan to infer full security coverage. New upstream
+findings can block future stable images. Never delete OSTree storage to
+silence alerts or bypass the gate; update/rebuild the affected upstream
+components and run CI again.
+
+Cloud-init does not try to resize the immutable root filesystem. Configure
+disk size using image-builder or Proxmox and manage underlying writable
+storage expansion separately.
 
 ## Reference documentation
 
@@ -268,4 +306,8 @@ claiming complete OS vulnerability coverage.
 - [Tailscale stable packages](https://pkgs.tailscale.com/stable/)
 - [bootc](https://github.com/bootc-dev/bootc)
 - [OSBuild image-builder](https://github.com/osbuild/image-builder)
+- [Fedora bootc](https://docs.fedoraproject.org/en-US/bootc/)
+- [Syft](https://github.com/anchore/syft)
+- [Grype](https://github.com/anchore/grype)
+- [Govulncheck](https://pkg.go.dev/golang.org/x/vuln/cmd/govulncheck)
 - [Cosign](https://docs.sigstore.dev/cosign/)

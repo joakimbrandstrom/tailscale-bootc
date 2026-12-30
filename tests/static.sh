@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-for script in scripts/*.sh tests/*.sh; do
+for script in scripts/*.sh tests/*.sh build/*.sh; do
   bash -n "$script"
 done
 test -f Containerfile
@@ -33,3 +33,4 @@ if check_gate; then echo "Mismatched marker accepted" >&2; exit 1; fi
 printf '%s\n' sha256:test-image > "$scratch/results/scan-gate-passed"
 check_gate
 echo "Security gate tests passed."
+PYTHONDONTWRITEBYTECODE=1 python3 tests/test_scan_policy.py

@@ -12,4 +12,4 @@ if [[ "$(cat "$output/scan-gate-passed")" != "$image_id" ]]; then
   echo "Scan pass does not match the candidate image; publication is blocked." >&2
   exit 1
 fi
-echo "Detected-vulnerability gate passed for $image_id (see scan-coverage.txt for limitations)."
+echo "Vulnerability gate passed for $image_id (see scan-coverage.txt for limitations)."
