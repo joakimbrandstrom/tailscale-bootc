@@ -32,7 +32,7 @@ zstd -T0 -10 "$disk" -o dist/tailscale-bootc-x86_64.qcow2.zst
 printf '%s\n' "$ref" > dist/image-reference.txt
 (
   cd dist
-  sha256sum tailscale-bootc-x86_64.qcow2.zst sbom.cdx.json vulnerabilities.json blocking-vulnerabilities.json rpm-inventory.tsv scan-coverage.txt image-reference.txt image-digest.txt > SHA256SUMS
+  sha256sum tailscale-bootc-x86_64.qcow2.zst sbom.cdx.json vulnerabilities.json blocking-vulnerabilities.json accepted-upstream-vulnerabilities.json rpm-update-check.txt rpm-file-owners.tsv rpm-inventory.tsv scan-coverage.txt base-vulnerabilities.json base-sbom.syft.json sbom.syft.json govulncheck-tailscale.txt govulncheck-tailscaled.txt tailscale-build.txt fedora-go-diagnostics.txt image-reference.txt image-digest.txt > SHA256SUMS
   cosign sign-blob --yes --bundle SHA256SUMS.sigstore.json SHA256SUMS
   cosign verify-blob --bundle SHA256SUMS.sigstore.json \
     --certificate-identity "$identity" --certificate-oidc-issuer "$issuer" SHA256SUMS
@@ -43,7 +43,8 @@ test "$(skopeo inspect --authfile "$HOME/.docker/config.json" --format '{{.Diges
 
 gh release create "$tag" \
   --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Tailscale bootc $tag" \
-  --notes "Tested x86_64 QCOW2 image. OCI image: $ref. Upgrade channel: $target. See README for signature verification, provisioning and rollback." \
+  --notes "Tested x86_64 QCOW2 image. OCI image: $ref. Upgrade channel: $target. Latest available Fedora packages at scan time; known upstream risks may be accepted, see accepted-upstream-vulnerabilities.json. See README for signature verification, provisioning and rollback." \
   dist/tailscale-bootc-x86_64.qcow2.zst dist/SHA256SUMS dist/SHA256SUMS.sigstore.json \
   dist/image-reference.txt dist/image-digest.txt dist/sbom.cdx.json dist/vulnerabilities.json \
-  dist/blocking-vulnerabilities.json dist/rpm-inventory.tsv dist/scan-coverage.txt
+  dist/blocking-vulnerabilities.json dist/accepted-upstream-vulnerabilities.json dist/rpm-update-check.txt dist/rpm-file-owners.tsv dist/rpm-inventory.tsv dist/scan-coverage.txt \
+  dist/base-vulnerabilities.json dist/base-sbom.syft.json dist/sbom.syft.json dist/govulncheck-tailscale.txt dist/govulncheck-tailscaled.txt dist/tailscale-build.txt dist/fedora-go-diagnostics.txt

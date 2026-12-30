@@ -9,19 +9,19 @@ test -f "$disk"
 test -s dist/scan-gate-blocked
 test ! -e dist/scan-gate-passed
 test "$(cat dist/scan-gate-blocked)" = "$(sudo podman image inspect --format '{{.Id}}' "$image")"
-for report in sbom.cdx.json vulnerabilities.json blocking-vulnerabilities.json rpm-inventory.tsv scan-coverage.txt; do
+for report in sbom.cdx.json vulnerabilities.json blocking-vulnerabilities.json accepted-upstream-vulnerabilities.json rpm-update-check.txt rpm-file-owners.tsv rpm-inventory.tsv scan-coverage.txt base-vulnerabilities.json base-sbom.syft.json sbom.syft.json govulncheck-tailscale.txt govulncheck-tailscaled.txt tailscale-build.txt fedora-go-diagnostics.txt; do
   test -s "dist/$report"
 done
 mkdir -p test-artifact
 zstd -T0 -8 "$disk" -o test-artifact/TEST-ONLY-tailscale-bootc-x86_64.qcow2.zst
-cp dist/{sbom.cdx.json,vulnerabilities.json,blocking-vulnerabilities.json,rpm-inventory.tsv,scan-coverage.txt} test-artifact/
+cp dist/{sbom.cdx.json,vulnerabilities.json,blocking-vulnerabilities.json,accepted-upstream-vulnerabilities.json,rpm-update-check.txt,rpm-file-owners.tsv,rpm-inventory.tsv,scan-coverage.txt,base-vulnerabilities.json,base-sbom.syft.json,sbom.syft.json,govulncheck-tailscale.txt,govulncheck-tailscaled.txt,tailscale-build.txt,fedora-go-diagnostics.txt} test-artifact/
 cat > test-artifact/NOTICE.txt <<'NOTICE'
 TEST ONLY - NOT A RELEASE
 
-This disk passed the CI VM boot and Linux forwarding tests, but Trivy
-reported fixable HIGH and/or CRITICAL findings. The selected OS is also
-outside Trivy's distro-specific vulnerability coverage. See the included
-reports and RPM inventory.
+This disk passed the CI VM boot and Linux forwarding tests, but the vulnerability
+checks reported fixable HIGH/CRITICAL matches outside verified current
+Fedora packages or Tailscale Govulncheck findings.
+See the included reports and RPM inventory.
 
 Do not deploy as your remote-access gateway or enroll into your real
 tailnet. Use only in an isolated test network, with no production
@@ -35,5 +35,5 @@ NOTICE
 (
   cd test-artifact
   sha256sum TEST-ONLY-tailscale-bootc-x86_64.qcow2.zst NOTICE.txt \
-    sbom.cdx.json vulnerabilities.json blocking-vulnerabilities.json rpm-inventory.tsv scan-coverage.txt > SHA256SUMS
+    sbom.cdx.json vulnerabilities.json blocking-vulnerabilities.json accepted-upstream-vulnerabilities.json rpm-update-check.txt rpm-file-owners.tsv rpm-inventory.tsv scan-coverage.txt base-vulnerabilities.json base-sbom.syft.json sbom.syft.json govulncheck-tailscale.txt govulncheck-tailscaled.txt tailscale-build.txt fedora-go-diagnostics.txt > SHA256SUMS
 )

@@ -12,10 +12,71 @@
         "scripts/scan.sh"
       ],
       "matchStrings": [
-        "ghcr[.]io/aquasecurity/trivy:(?<currentValue>[0-9]+[.][0-9]+[.][0-9]+)"
+        "(?<depName>docker[.]io/(?:anchore/(?:syft|grype)|library/golang)):(?<currentValue>v?[0-9]+[.][0-9]+[.][0-9]+)(?:@(?<currentDigest>sha256:[a-f0-9]{64}))?"
       ],
-      "depNameTemplate": "ghcr.io/aquasecurity/trivy",
       "datasourceTemplate": "docker"
+    },
+    {
+      "customType": "regex",
+      "managerFilePatterns": [
+        "Containerfile"
+      ],
+      "matchStrings": [
+        "ARG TAILSCALE_VERSION=(?<currentValue>v[0-9]+[.][0-9]+[.][0-9]+)\\s+ARG TAILSCALE_COMMIT=(?<currentDigest>[a-f0-9]{40})"
+      ],
+      "depNameTemplate": "tailscale/tailscale",
+      "datasourceTemplate": "github-tags",
+      "versioningTemplate": "semver"
+    },
+    {
+      "customType": "regex",
+      "managerFilePatterns": [
+        "Containerfile"
+      ],
+      "matchStrings": [
+        "ARG XNET_VERSION=(?<currentValue>v[0-9]+[.][0-9]+[.][0-9]+)"
+      ],
+      "depNameTemplate": "golang.org/x/net",
+      "datasourceTemplate": "go"
+    },
+    {
+      "customType": "regex",
+      "managerFilePatterns": [
+        "scripts/scan.sh"
+      ],
+      "matchStrings": [
+        "golang[.]org/x/vuln/cmd/govulncheck@(?<currentValue>v[0-9]+[.][0-9]+[.][0-9]+)"
+      ],
+      "depNameTemplate": "golang.org/x/vuln",
+      "datasourceTemplate": "go"
+    },
+    {
+      "customType": "regex",
+      "managerFilePatterns": [
+        "Containerfile"
+      ],
+      "matchStrings": [
+        "ARG SFTP_VERSION=(?<currentValue>v[0-9]+[.][0-9]+[.][0-9]+)"
+      ],
+      "depNameTemplate": "github.com/pkg/sftp",
+      "datasourceTemplate": "go"
+    }
+  ],
+  "packageRules": [
+    {
+      "matchPackageNames": [
+        "tailscale/tailscale"
+      ],
+      "allowedVersions": "/^v[0-9]+[.][0-9]*[02468][.][0-9]+$/",
+      "automerge": false
+    },
+    {
+      "matchPackageNames": [
+        "golang",
+        "docker.io/library/golang"
+      ],
+      "groupName": "Go toolchain",
+      "automerge": false
     }
   ]
 }
