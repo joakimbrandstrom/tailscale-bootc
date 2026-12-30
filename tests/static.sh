@@ -43,3 +43,5 @@ echo "Security gate tests passed."
 PYTHONDONTWRITEBYTECODE=1 python3 tests/test_scan_policy.py
 
 bash tests/cloud-init-status-fixtures.sh
+
+PYTHONDONTWRITEBYTECODE=1 python3 tests/test_renovate_policy.py

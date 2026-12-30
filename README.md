@@ -295,12 +295,46 @@ license/build records are copied into the runtime image. This is a
 project-built OSS binary, not an official Tailscale RPM. No compiler is
 required in the VM.
 
-The `Containerfile` pins the source version and commit. Renovate can propose
-reviewed updates to the paired tag/commit, Go image, x/net and
-sftp minimums, and scanner versions **if Renovate is installed and enabled for the repository**.
-Review the dependency delta and CI before merging; the daily rebuild does
-not blindly follow a moving Tailscale Git tag. When upstream includes the
-fixes, remove any unnecessary local dependency override.
+### Automatic upstream dependency updates (one-time GitHub setup)
+
+The repository includes [Renovate](https://docs.renovatebot.com/) configuration
+to automatically detect and merge routine version bumps. This is separate
+from the opt-in bootc update timer inside each deployed VM.
+
+1. In [Settings → Branches](https://github.com/joakimbrandstrom/tailscale-bootc/settings/branches),
+   protect `main`: require pull requests and require the GitHub Actions
+   **`test`** check from the **Test proposed changes** workflow to pass.
+   Require branches to be up to date before merging. Do not require human
+   review for routine updates; do not allow bypass of the required check.
+   This ensures a missing or failed test cannot be treated as approval.
+2. Install the [Renovate GitHub App](https://github.com/apps/renovate)
+   for **only this repository**, if it is not already installed.
+   The hosted app reads `renovate.json` and runs without a self-hosted
+   runner, PAT or scheduled maintenance job of your own.
+3. Check the Renovate Dependency Dashboard issue and the first update PR.
+   Its PR body should indicate automatic merging is enabled and the
+   `test` job must pass before it can merge. Renovate performs the merge
+   itself; GitHub's native "Allow auto-merge" setting is not needed.
+
+| Dependency | Update policy |
+|---|---|
+| Tailscale stable release (even minor), Go compiler, x/net and sftp | Automatic minor/patch bumps in a grouped PR; Tailscale tag and exact commit advance together |
+| Syft, Grype and govulncheck | Automatic minor/patch bumps in a grouped PR |
+| Existing pinned GitHub Actions | Automatic minor/patch bumps in a grouped PR; SHA pins retained |
+| Major releases, Fedora major upgrade, replacements and same-version digest/commit changes | Approval in the Dependency Dashboard and manual review |
+
+Renovate waits for successful PR checks and rebases stale branches before
+merging. Only known routine dependencies are eligible for automatic merging.
+A passing PR still triggers the normal main-branch release pipeline, which
+rebuilds, scans and tests the resulting image before signing and promoting
+it. A failed PR check leaves the PR open; a failed build, scan or VM test cannot
+promote a new `stable` image. The CVE policy is unchanged.
+The daily Fedora rebuild also continues independently.
+
+Tailscale's source tag and commit stay pinned; the daily rebuild does not
+blindly follow a moving Git tag. When upstream includes the fixes, remove
+any unnecessary local dependency override. Review failed updates and major
+upgrades occasionally via the Dependency Dashboard.
 
 Syft produces an inventory and CycloneDX SBOM. Grype scans an exact,
 digest-resolved unmodified Fedora base and the final squashed image against
@@ -336,7 +370,7 @@ a finding is unexploitable or that no patch exists outside Fedora's repositories
 Do not use a successful scan to infer full security coverage. Never delete
 OSTree storage to silence alerts or bypass the gate. If a fix is available
 from Fedora, rebuild the image. Keep the upstream Tailscale source pin and Go
-dependency versions current via reviewed Renovate updates.
+dependency versions current via CI-gated Renovate updates.
 
 The image includes a bootc install configuration declaring XFS as its
 underlying root filesystem; this is required for the image-builder manifest.

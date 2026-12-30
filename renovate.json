@@ -4,7 +4,18 @@
     "config:recommended",
     "helpers:pinGitHubActionDigests"
   ],
-  "dependencyDashboard": true,
+  "dependencyDashboard": {
+    "enabled": true
+  },
+  "automerge": false,
+  "automergeType": "pr",
+  "platformAutomerge": false,
+  "ignoreTests": false,
+  "ignoreUnstable": true,
+  "rebaseWhen": "behind-base-branch",
+  "prCreation": "immediate",
+  "prConcurrentLimit": 3,
+  "prHourlyLimit": 2,
   "customManagers": [
     {
       "customType": "regex",
@@ -26,7 +37,8 @@
       ],
       "depNameTemplate": "tailscale/tailscale",
       "datasourceTemplate": "github-tags",
-      "versioningTemplate": "semver"
+      "versioningTemplate": "semver",
+      "autoReplaceStringTemplate": "ARG TAILSCALE_VERSION={{{newValue}}}\nARG TAILSCALE_COMMIT={{{newDigest}}}"
     },
     {
       "customType": "regex",
@@ -64,19 +76,85 @@
   ],
   "packageRules": [
     {
+      "description": "Only stable (even-minor) upstream Tailscale tags; keep commit and version together",
       "matchPackageNames": [
         "tailscale/tailscale"
       ],
       "allowedVersions": "/^v[0-9]+[.][0-9]*[02468][.][0-9]+$/",
-      "automerge": false
+      "pinDigests": true
     },
     {
+      "description": "Fedora base tag is resolved to the exact digest at build time",
       "matchPackageNames": [
-        "golang",
-        "docker.io/library/golang"
+        "quay.io/fedora/fedora-bootc",
+        "fedora/fedora-bootc"
       ],
-      "groupName": "Go toolchain",
-      "automerge": false
+      "pinDigests": false,
+      "automerge": false,
+      "dependencyDashboardApproval": true
+    },
+    {
+      "description": "Update related application source and Go build dependencies together",
+      "matchPackageNames": [
+        "tailscale/tailscale",
+        "golang",
+        "library/golang",
+        "docker.io/library/golang",
+        "golang.org/x/net",
+        "github.com/pkg/sftp"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch"
+      ],
+      "groupName": "Tailscale and Go dependencies",
+      "automerge": true
+    },
+    {
+      "description": "Update vulnerability scanners together",
+      "matchPackageNames": [
+        "anchore/syft",
+        "docker.io/anchore/syft",
+        "anchore/grype",
+        "docker.io/anchore/grype",
+        "golang.org/x/vuln"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch"
+      ],
+      "groupName": "Security scanner tools",
+      "automerge": true
+    },
+    {
+      "description": "Update the existing pinned CI actions together",
+      "matchManagers": [
+        "github-actions"
+      ],
+      "matchPackageNames": [
+        "actions/checkout",
+        "actions/upload-artifact",
+        "sigstore/cosign-installer"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch"
+      ],
+      "groupName": "CI actions",
+      "automerge": true
+    },
+    {
+      "description": "Breaking upgrades and non-version changes (including a retagged source commit) require explicit review",
+      "matchUpdateTypes": [
+        "major",
+        "replacement",
+        "rollback",
+        "digest",
+        "pinDigest",
+        "pin"
+      ],
+      "automerge": false,
+      "dependencyDashboardApproval": true
     }
   ]
 }
