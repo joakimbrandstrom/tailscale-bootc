@@ -1,5 +1,7 @@
 import importlib.util
 import json
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -111,6 +113,52 @@ class PolicyTest(unittest.TestCase):
         self.write("sbom.syft.json", {"distro": {"id": "fedora", "versionID": "45"}, "artifacts": []})
         with self.assertRaises(ValueError):
             policy.evaluate(self.directory, 0)
+
+    def run_cli(self, *args, data=""):
+        return subprocess.run(
+            [sys.executable, str(Path(policy.__file__).resolve()), *args],
+            cwd=self.directory, input=data, text=True, capture_output=True,
+            check=False,
+        )
+
+    def test_validate_sbom_reads_stdin(self):
+        report = (self.directory / "sbom.syft.json").read_text()
+        result = self.run_cli("validate-sbom", data=report)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Fedora 45", result.stdout)
+
+    def test_invalid_stdin_fails_closed(self):
+        result = self.run_cli("validate-sbom", data="not json")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("Scan evidence invalid", result.stderr)
+
+    def test_finding_paths_reads_stdin_and_filters_paths(self):
+        report = {"matches": [
+            match("High", "fixed", ("/usr/bin/podman", "/../etc/passwd", "relative")),
+            match("Medium", "fixed", ("/ignored",)),
+        ]}
+        result = self.run_cli("finding-paths", data=json.dumps(report))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, "/usr/bin/podman\n")
+
+    def test_cli_rejects_file_and_directory_arguments(self):
+        for args in (
+            ("validate-sbom", "../other.json"),
+            ("finding-paths", "../other.json"),
+            ("evaluate", "../other-directory", "0"),
+        ):
+            with self.subTest(args=args):
+                result = self.run_cli(*args)
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertIn("Expected validate-sbom", result.stderr)
+
+    def test_cli_writes_fixed_reports_and_returns_blocked_status(self):
+        result = self.run_cli("evaluate", "0")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue((self.directory / "accepted-upstream-vulnerabilities.json").is_file())
+        self.grype("vulnerabilities.json", [match("High", "fixed")])
+        self.assertEqual(self.run_cli("evaluate", "0").returncode, 23)
+        self.assertEqual(self.run_cli("evaluate", "1").returncode, 1)
 
     def test_scanner_error_fails_closed(self):
         with self.assertRaises(ValueError):

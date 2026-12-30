@@ -8,6 +8,7 @@ grype_image=${GRYPE_IMAGE:-docker.io/anchore/grype:v0.124.0}
 go_image=${GO_IMAGE:-docker.io/library/golang:1.27.5}
 mkdir -p "$output"
 output=$(realpath "$output")
+evaluator=$(realpath "$(dirname "${BASH_SOURCE[0]}")/evaluate-scan.py")
 # Never allow a previous scan pass or report to authorize a new build.
 rm -f "$output"/{scan-gate-passed,scan-gate-blocked,vulnerabilities.json,base-vulnerabilities.json,sbom.cdx.json,sbom.syft.json,base-sbom.syft.json,blocking-vulnerabilities.json,accepted-upstream-vulnerabilities.json,rpm-update-check.txt,rpm-file-owners.tsv,govulncheck-tailscale.txt,govulncheck-tailscaled.txt,scan-coverage.txt,rpm-inventory.tsv,tailscale-build.txt,fedora-go-diagnostics.txt}
 image_id=$(sudo podman image inspect --format '{{.Id}}' "$image")
@@ -72,7 +73,11 @@ for candidate in base final; do
   sudo rm -f "$scratch/image.tar"
   # Force Fedora distro matching to be verified rather than accepting a scan
   # which silently catalogued no RPMs or misidentified the OS.
-  sudo python3 scripts/evaluate-scan.py validate-sbom "$output/$sbom"
+  # Syft writes the report as root. Transfer only the generated report to
+  # the CI user; parse it without elevated privileges or a filename argument.
+  sudo chown --no-dereference "$(id -u):$(id -g)" "$output/$sbom"
+  [[ -f "$output/$sbom" && ! -L "$output/$sbom" ]]
+  python3 "$evaluator" validate-sbom < "$output/$sbom"
   sudo podman run --rm --pull=newer --user 0 \
     -e GRYPE_DB_CACHE_DIR=/cache -e GRYPE_DB_VALIDATE_AGE=true -e "GRYPE_DB_AUTO_UPDATE=$db_update" \
     -v "$scratch/cache:/cache" -v "$output:/results:ro" "$grype_image" \
@@ -82,7 +87,7 @@ done
 # Associate every HIGH/CRITICAL finding path with its installed RPM owner.
 # Non-RPM-owned paths stay unclassified unless they are an exact inherited
 # content-addressed OSTree object; the evaluator never uses broad exclusions.
-sudo python3 scripts/evaluate-scan.py finding-paths "$output/vulnerabilities.json" > "$scratch/paths"
+python3 "$evaluator" finding-paths < "$output/vulnerabilities.json" > "$scratch/paths"
 {
   printf 'path\tname\tversion\tvendor\n'
   sudo podman run --rm -i --entrypoint /bin/bash "$image" -c '
@@ -151,7 +156,7 @@ sudo podman run --rm --pull=newer \
 
 sudo chown -R "$(id -u):$(id -g)" "$output"
 status=0
-python3 scripts/evaluate-scan.py evaluate "$output" "$go_status" || status=$?
+(cd -- "$output" && python3 "$evaluator" evaluate "$go_status") || status=$?
 if [[ "$status" == 23 ]]; then
   printf '%s\n' "$image_id" > "$output/scan-gate-blocked"
   echo "Release blocked by completed vulnerability checks." >&2
@@ -161,7 +166,7 @@ elif [[ "$status" != 0 ]]; then
   exit "$status"
 fi
 printf '%s\n' "$image_id" > "$output/scan-gate-passed"
-accepted=$(python3 -c 'import json,sys; print(len(json.load(open(sys.argv[1]))["matches"]))' "$output/accepted-upstream-vulnerabilities.json")
+accepted=$(python3 -c 'import json,sys; print(len(json.load(sys.stdin)["matches"]))' < "$output/accepted-upstream-vulnerabilities.json")
 if [[ "$accepted" -gt 0 ]]; then
   echo "::warning::$accepted HIGH/CRITICAL findings accepted in current upstream Fedora packages/objects. See accepted-upstream-vulnerabilities.json."
 fi

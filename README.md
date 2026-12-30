@@ -295,6 +295,24 @@ license/build records are copied into the runtime image. This is a
 project-built OSS binary, not an official Tailscale RPM. No compiler is
 required in the VM.
 
+### SonarQube Cloud code analysis
+
+SonarQube Cloud analyzes the repository source independently of the appliance
+CVE gate. The scanner evaluation CLI reads JSON on standard input and evaluates
+fixed evidence files in the scan output directory, without running Python
+as root or accepting arbitrary path arguments. The scan output directory is
+operator-controlled and should not be shared with untrusted writers.
+
+The `Containerfile` intentionally retains the Fedora bootc base's default
+root user. This image is an operating system root filesystem intended to boot
+into systemd in a VM, not an ordinary application container. OS package
+installation, boot configuration and native system services require this context.
+Do not add an artificial non-root `USER` just to satisfy Sonar rule
+`docker:S6471`. Review the individual finding in SonarQube Cloud and, if
+accepted by the maintainer, record this rationale against that specific issue.
+This is not a blanket exception for containers or other security findings.
+SSH root login and password authentication remain disabled.
+
 ### Automatic upstream dependency updates (one-time GitHub setup)
 
 The repository includes [Renovate](https://docs.renovatebot.com/) configuration
