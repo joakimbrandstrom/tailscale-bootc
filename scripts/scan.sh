@@ -8,7 +8,7 @@ trivy_image=${TRIVY_IMAGE:-ghcr.io/aquasecurity/trivy:0.77.0}
 mkdir -p "$output"
 output=$(realpath "$output")
 # Never allow a previous scan pass to authorize a new build.
-rm -f "$output/scan-gate-passed"
+rm -f "$output/scan-gate-passed" "$output/scan-gate-blocked"
 image_id=$(sudo podman image inspect --format '{{.Id}}' "$image")
 
 # CentOS Stream is not covered by Trivy's distro-specific vulnerability
@@ -65,6 +65,8 @@ print(f"Total blocking findings: {count} (may include the same CVE in multiple b
 PY
 fi
 if [[ "$status" == 23 ]]; then
+  # Only an actual completed scan with findings authorizes a test-only artifact.
+  printf '%s\n' "$image_id" > "$output/scan-gate-blocked"
   echo "Release blocked by fixable HIGH/CRITICAL dependency findings; no stable image will be published." >&2
   exit "$status"
 elif [[ "$status" != 0 ]]; then

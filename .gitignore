@@ -6,3 +6,4 @@
 *.iso
 *.tar
 *.log
+/test-artifact/

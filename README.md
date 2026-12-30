@@ -125,9 +125,73 @@ sudo systemctl reboot
 ```
 
 The default bootc automatic fetch/apply timer is masked in this image to avoid
-unexpected network outages. To opt into upstream automated updates/reboots,
-inspect the unit and set a maintenance policy first. Keep identity/state
-backups separate from OS rollback.
+unexpected network outages. Keep identity/state backups separate from OS
+rollback.
+
+### Enable upstream automated updates (opt-in)
+
+The upstream `bootc-fetch-apply-updates.timer` activates a service which
+can apply an update and reboot the VM. Configure this only on a stable,
+deployed appliance, once its registry access and trust policy work and
+you can tolerate an interruption of subnet routing. A test-only disk is
+not an appropriate production deployment.
+
+First unmask the timer, but do not start it until you have inspected the
+installed units:
+
+```bash
+sudo systemctl unmask bootc-fetch-apply-updates.timer
+systemctl cat bootc-fetch-apply-updates.timer bootc-fetch-apply-updates.service
+```
+
+By default, the upstream unit can run relative to boot rather than during
+a fixed maintenance window. To set your own schedule, use a persistent
+systemd drop-in on the guest:
+
+```bash
+sudo systemctl edit bootc-fetch-apply-updates.timer
+```
+
+For example, check for updates every Sunday at 04:00 in the VM's local
+timezone. The empty calendar assignment resets inherited timer triggers;
+`Persistent=false` avoids a missed calendar run immediately upon the
+next startup. The update download and reboot may happen later than the
+timer trigger, so allow a sufficiently long maintenance window.
+
+```ini
+[Timer]
+OnCalendar=
+OnCalendar=Sun *-*-* 04:00:00
+RandomizedDelaySec=0
+AccuracySec=1min
+Persistent=false
+```
+
+Then enable and start the timer, verify its next run and inspect the
+service logs:
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl enable --now bootc-fetch-apply-updates.timer
+systemctl list-timers --all bootc-fetch-apply-updates.timer
+sudo journalctl -u bootc-fetch-apply-updates.service
+sudo bootc status
+```
+
+To return to controlled manual updates, disable and mask the timer:
+
+```bash
+sudo systemctl disable --now bootc-fetch-apply-updates.timer
+sudo systemctl mask bootc-fetch-apply-updates.timer
+```
+
+This stops future timer activations; it does not cancel an already running
+upgrade. Disable automated updates before a manual rollback to avoid the
+timer immediately restaging the newer image; check the timer state again
+after rollback because deployments can carry different `/etc` state.
+
+See [upstream bootc upgrade documentation](https://github.com/bootc-dev/bootc/blob/main/docs/src/bootc-upgrades.7.md)
+and [systemd.timer](https://www.freedesktop.org/software/systemd/man/latest/systemd.timer.html).
 
 **Trust boundary:** signatures are published and verified in CI. The default VM
 does not install a custom Sigstore-enforcing containers policy; `bootc upgrade`
@@ -165,6 +229,22 @@ block publication. Functional disk-building and QEMU tests continue after
 a scan failure so independent boot problems are visible in the same run.
 The final gate fails the workflow and blocks signing and publication unless
 the exact image passed the scan.
+
+### Test-only builds when security blocks a release
+
+If the scanner completes and reports blocking vulnerability findings **and**
+the QCOW2 passes the VM smoke test, the release workflow uploads a temporary
+`TEST-ONLY-UNRELEASED-tailscale-bootc-x86_64-<run-id>` Actions artifact.
+Find it under the specific [Actions run](https://github.com/joakimbrandstrom/tailscale-bootc/actions).
+It contains a compressed disk, the vulnerability reports, SBOM, RPM inventory,
+a clear warning notice and SHA256 checksums. The artifact expires after seven
+days and is not signed, published to GHCR or listed as a GitHub Release.
+A scanner error, missing report or unsuccessful VM test produces no test disk.
+
+This is for isolated, disposable VM validation only. Do not enroll it in a real
+tailnet or access sensitive networks; its configured stable update reference
+may not exist yet. The workflow deliberately remains red at the vulnerability
+gate. Wait for a signed stable release before deploying the router.
 
 The first pipeline on December 30, 2026 passed the container build but
 reported HIGH-severity Go and Go-module findings in the upstream base and
