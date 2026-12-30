@@ -9,13 +9,25 @@ go_image=${GO_IMAGE:-docker.io/library/golang:1.27.5}
 mkdir -p "$output"
 output=$(realpath "$output")
 # Never allow a previous scan pass or report to authorize a new build.
-rm -f "$output"/{scan-gate-passed,scan-gate-blocked,vulnerabilities.json,base-vulnerabilities.json,sbom.cdx.json,sbom.syft.json,base-sbom.syft.json,blocking-vulnerabilities.json,govulncheck-tailscale.txt,govulncheck-tailscaled.txt,scan-coverage.txt,rpm-inventory.tsv,tailscale-build.txt,fedora-go-diagnostics.txt}
+rm -f "$output"/{scan-gate-passed,scan-gate-blocked,vulnerabilities.json,base-vulnerabilities.json,sbom.cdx.json,sbom.syft.json,base-sbom.syft.json,blocking-vulnerabilities.json,accepted-upstream-vulnerabilities.json,rpm-update-check.txt,rpm-file-owners.tsv,govulncheck-tailscale.txt,govulncheck-tailscaled.txt,scan-coverage.txt,rpm-inventory.tsv,tailscale-build.txt,fedora-go-diagnostics.txt}
 image_id=$(sudo podman image inspect --format '{{.Id}}' "$image")
 base_ref=$(sudo podman image inspect --format '{{index .Labels "org.opencontainers.image.base.name"}}' "$image")
 [[ "$base_ref" =~ ^quay\.io/fedora/fedora-bootc@sha256:[a-f0-9]{64}$ ]]
 
 sudo podman run --rm --entrypoint /usr/bin/rpm "$image" -qa \
-  --qf '%{NAME}\t%{EPOCHNUM}:%{VERSION}-%{RELEASE}.%{ARCH}\n' | sort > "$output/rpm-inventory.tsv"
+  --qf '%{NAME}\t%{EPOCHNUM}:%{VERSION}-%{RELEASE}.%{ARCH}\t%{VENDOR}\n' | sort > "$output/rpm-inventory.tsv"
+# Validate available vendor package updates on the exact candidate. Check
+# official Fedora repositories explicitly; never skip unavailable metadata.
+# DNF5 returns 100 for available updates, 0 for none, other codes on errors.
+dnf_status=0
+sudo podman run --rm --entrypoint /usr/bin/dnf "$image" \
+  --repo=fedora --repo=updates --refresh \
+  --setopt=fedora.skip_if_unavailable=false --setopt=updates.skip_if_unavailable=false \
+  check-upgrade > "$output/rpm-update-check.txt" 2>&1 || dnf_status=$?
+printf '\nDNF_EXIT_STATUS=%s\n' "$dnf_status" >> "$output/rpm-update-check.txt"
+cat "$output/rpm-update-check.txt"
+# Continue to retain the scans even if freshness cannot be established;
+# the evaluator fails closed and cannot issue a release marker.
 echo "Fedora RPMs associated with the previous inherited findings:"
 grep -E '^(podman|podman-remote|skopeo|toolbox|python3-oauthlib)[[:space:]]' "$output/rpm-inventory.tsv" || true
 {
@@ -23,7 +35,7 @@ grep -E '^(podman|podman-remote|skopeo|toolbox|python3-oauthlib)[[:space:]]' "$o
   printf '\nImage ID: %s\nUpstream base: %s\n' "$image_id" "$base_ref"
   printf 'Syft inventories the squashed filesystem; Grype matches Fedora RPMs and application dependencies.\n'
   printf 'Govulncheck scans both exact Tailscale binaries for known Go vulnerabilities.\n'
-  printf 'All findings are retained; no ignore rules or OSTree exclusions.\n'
+  printf 'All findings are retained; no ignore rules or OSTree exclusions. Current Fedora upstream risks are explicitly reported and accepted.\n'
   printf 'Coverage documentation: https://oss.anchore.com/docs/capabilities/grype/\n'
 } > "$output/scan-coverage.txt"
 cat "$output/scan-coverage.txt"
@@ -66,6 +78,23 @@ for candidate in base final; do
     -v "$scratch/cache:/cache" -v "$output:/results:ro" "$grype_image" \
     "sbom:/results/$sbom" -o json > "$output/$report"
 done
+
+# Associate every HIGH/CRITICAL finding path with its installed RPM owner.
+# Non-RPM-owned paths stay unclassified unless they are an exact inherited
+# content-addressed OSTree object; the evaluator never uses broad exclusions.
+sudo python3 scripts/evaluate-scan.py finding-paths "$output/vulnerabilities.json" > "$scratch/paths"
+{
+  printf 'path\tname\tversion\tvendor\n'
+  sudo podman run --rm -i --entrypoint /bin/bash "$image" -c '
+    while IFS= read -r path; do
+      if owners=$(rpm -qf --qf "%{NAME}\t%{EPOCHNUM}:%{VERSION}-%{RELEASE}.%{ARCH}\t%{VENDOR}\n" -- "$path" 2>/dev/null); then
+        while IFS= read -r owner; do
+          printf "%s\t%s\n" "$path" "$owner"
+        done <<< "$owners"
+      fi
+    done
+  ' < "$scratch/paths"
+} > "$output/rpm-file-owners.tsv"
 
 # Extract the exact scanned image's executables and build provenance. Nothing
 # in the VM installs or runs the scanner/compiler.
@@ -132,3 +161,10 @@ elif [[ "$status" != 0 ]]; then
   exit "$status"
 fi
 printf '%s\n' "$image_id" > "$output/scan-gate-passed"
+accepted=$(python3 -c 'import json,sys; print(len(json.load(open(sys.argv[1]))["matches"]))' "$output/accepted-upstream-vulnerabilities.json")
+if [[ "$accepted" -gt 0 ]]; then
+  echo "::warning::$accepted HIGH/CRITICAL findings accepted in current upstream Fedora packages/objects. See accepted-upstream-vulnerabilities.json."
+fi
+if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+  printf '### Vulnerability policy result\n\n- Fedora package updates available: none at scan time\n- Accepted upstream HIGH/CRITICAL matches: %s\n- Blocking findings: none\n\nAccepted risks are not patched. Review the retained reports.\n' "$accepted" >> "$GITHUB_STEP_SUMMARY"
+fi

@@ -52,6 +52,9 @@ jobs:
             dist/vulnerabilities.json
             dist/sbom.cdx.json
             dist/blocking-vulnerabilities.json
+            dist/accepted-upstream-vulnerabilities.json
+            dist/rpm-update-check.txt
+            dist/rpm-file-owners.tsv
             dist/rpm-inventory.tsv
             dist/scan-coverage.txt
             dist/base-vulnerabilities.json

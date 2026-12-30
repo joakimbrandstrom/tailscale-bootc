@@ -20,9 +20,17 @@ LABEL org.opencontainers.image.title="Tailscale bootc" \
 # All OS/package changes happen at build time. Refresh the OS packages as well
 # as installing runtime dependencies; no compiler or module cache is shipped.
 # BIOS installation is part of the QCOW2 build and the Proxmox/CI boot path.
+# Fedora ships grub2-install in /usr/bin; bootc expects /usr/sbin/grub2-install.
 RUN dnf -y upgrade --refresh && \
     dnf -y install qemu-guest-agent cloud-init openssh-server sudo iproute iputils jq nftables iptables-nft \
       grub2-pc grub2-pc-modules grub2-tools && \
+    if ! test -x /usr/bin/grub2-install || ! test -f /usr/lib/grub/i386-pc/modinfo.sh; then \
+      dnf -y reinstall grub2-pc grub2-pc-modules grub2-tools; \
+    fi && \
+    if ! test -x /usr/sbin/grub2-install; then \
+      test -x /usr/bin/grub2-install && mkdir -p /usr/sbin && ln -s ../bin/grub2-install /usr/sbin/grub2-install; \
+    fi && \
+    test -x /usr/sbin/grub2-install && test -f /usr/lib/grub/i386-pc/modinfo.sh && \
     dnf clean all && rm -rf /var/cache/dnf /var/cache/libdnf5
 
 COPY --from=tailscale-builder /out/root/ /

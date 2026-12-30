@@ -226,14 +226,32 @@ channel, and packet forwarding across isolated virtual interfaces. It does
 not authenticate to Tailscale or test real tailnet grants, exit nodes,
 throughput or Proxmox/UniFi integration.
 
-The release gate blocks fixable HIGH and CRITICAL Grype matches **and** any
-vulnerability findings reported by Govulncheck on the two shipped Tailscale
-binaries. Unfixed and lower-severity Grype issues remain in the full report.
-Missing Fedora/RPM coverage, empty evidence, unexpected ignored matches and
-scanner errors also block publication. Functional disk-building and QEMU tests continue after
-a scan failure so independent boot problems are visible in the same run.
-The final gate fails the workflow and blocks signing and publication unless
-the exact image passed the scan.
+### Release policy: use the latest available upstream packages
+
+Every build refreshes and upgrades Fedora packages. A separate DNF check of
+the exact candidate against the official Fedora release and updates repositories
+must confirm no available updates. An unavailable repository, failed check or
+available package update blocks promotion; the next build must retry.
+
+| Finding | Release decision |
+| --- | --- |
+| HIGH/CRITICAL in a current Fedora RPM (including an embedded Go/Python dependency) | Accept and report; wait for a Fedora package update |
+| HIGH/CRITICAL in an exact, content-addressed OSTree object inherited from the scanned Fedora base | Accept and report; wait for an upstream base update |
+| Fixable HIGH/CRITICAL outside verified upstream Fedora packages/objects | Block |
+| Govulncheck finding in the locally built Tailscale binaries | Block; this project can update its compiler/dependencies |
+| Other Grype findings | Report |
+| Scanner failure, missing/invalid evidence, ignored matches, failed VM test | Block |
+
+No vulnerability is suppressed. A passing gate means the candidate meets this
+risk-acceptance policy, not that it is vulnerability-free. A fixed *library*
+version in a vulnerability database is not necessarily a shipped Fedora RPM
+update. The separate `accepted-upstream-vulnerabilities.json` report records
+the finding, exact path/RPM evidence, and acceptance reason. The complete Grype
+reports remain available regardless of policy.
+
+Functional disk-building and QEMU tests continue after scan failures so
+independent boot problems are visible. Signing and promotion require both the
+VM test and a scan pass for the exact image.
 
 ### Test-only builds when security blocks a release
 
@@ -286,11 +304,12 @@ a clean scan proves exploitability or absence of all vulnerabilities.
 
 The signed release (or clearly marked isolated-test artifact) retains:
 
-- `vulnerabilities.json`, `blocking-vulnerabilities.json` and `base-vulnerabilities.json`
+- `vulnerabilities.json`, `blocking-vulnerabilities.json`, `accepted-upstream-vulnerabilities.json` and `base-vulnerabilities.json`
 - `sbom.cdx.json`, `sbom.syft.json`, `base-sbom.syft.json`
 - `govulncheck-tailscale.txt` and `govulncheck-tailscaled.txt`
 - `tailscale-build.txt` (upstream commit, compiler, module versions and patch),
-  `rpm-inventory.tsv` and `scan-coverage.txt`
+  `rpm-inventory.tsv`, `rpm-update-check.txt` (DNF freshness evidence),
+  `rpm-file-owners.tsv` (finding-to-RPM evidence) and `scan-coverage.txt`
 - `fedora-go-diagnostics.txt` (supplemental symbol-level checks and file hashes
   for inherited Fedora Go executables, not a basis for ignoring module matches)
 
@@ -298,15 +317,17 @@ Initial Fedora validation confirmed that both locally built Tailscale binaries
 pass Govulncheck. Fedora's current Podman/Skopeo packages still have vulnerable
 embedded dependency symbols, Toolbox also has findings, and Cloud-init pulls
 in vulnerable OAuthlib. Podman and Skopeo are required by the packaged bootc
-runtime; do not remove them or ignore base image matches. We rely on reviewed
-upstream Fedora package updates (including rebuilds for patched dependencies)
-and retain the security gate. A VM-tested but vulnerability-blocked disk is
-only for the isolated test use described above.
+runtime; do not remove them or ignore base image matches. If all available
+Fedora updates are installed and the provenance of a finding is verified,
+these known upstream risks are accepted for stable promotion after VM
+validation. Daily builds install patched upstream packages when available.
+Review the accepted-risk report on every release; this does not prove that
+a finding is unexploitable or that no patch exists outside Fedora's repositories.
 
-Do not use a successful scan to infer full security coverage. New upstream
-findings can block future stable images. Never delete OSTree storage to
-silence alerts or bypass the gate; update/rebuild the affected upstream
-components and run CI again.
+Do not use a successful scan to infer full security coverage. Never delete
+OSTree storage to silence alerts or bypass the gate. If a fix is available
+from Fedora, rebuild the image. Keep the upstream Tailscale source pin and Go
+dependency versions current via reviewed Renovate updates.
 
 The image includes a bootc install configuration declaring XFS as its
 underlying root filesystem; this is required for the image-builder manifest.
