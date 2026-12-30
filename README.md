@@ -226,6 +226,15 @@ channel, and packet forwarding across isolated virtual interfaces. It does
 not authenticate to Tailscale or test real tailnet grants, exit nodes,
 throughput or Proxmox/UniFi integration.
 
+The guest test requires completed NoCloud provisioning and the requested
+effective hostname. Fedora Cloud-init may report a recoverable hostname
+warning even when the requested hostname has been applied (exit code 2).
+The smoke test accepts only the exact observed hostname warning, with no
+other errors or warnings and a matching effective hostname. It does not
+suppress Cloud-init warnings in the image. All remaining service, network
+forwarding and security checks must still pass. Static hostname persistence
+across a reboot is not tested by this single-boot smoke test.
+
 ### Release policy: use the latest available upstream packages
 
 Every build refreshes and upgrades Fedora packages. A separate DNF check of

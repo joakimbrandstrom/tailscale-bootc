@@ -41,3 +41,5 @@ printf '%s\n' sha256:test-image > "$scratch/results/scan-gate-passed"
 check_gate
 echo "Security gate tests passed."
 PYTHONDONTWRITEBYTECODE=1 python3 tests/test_scan_policy.py
+
+bash tests/cloud-init-status-fixtures.sh

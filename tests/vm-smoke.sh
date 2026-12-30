@@ -3,6 +3,7 @@ set -euo pipefail
 
 disk=$(realpath "${1:?Usage: vm-smoke.sh DISK UPDATE_IMAGE}")
 target=${2:?Expected bootc image reference}
+expected_hostname=smoke-test
 tmp=$(mktemp -d)
 qemu_pid=
 cleanup() {
@@ -30,7 +31,7 @@ users:
       - $(cat "$tmp/id_ed25519.pub")
 ssh_pwauth: false
 CLOUD
-printf 'instance-id: smoke-test\nlocal-hostname: smoke-test\n' > "$tmp/meta-data"
+printf 'instance-id: smoke-test\nlocal-hostname: %s\n' "$expected_hostname" > "$tmp/meta-data"
 cloud-localds "$tmp/seed.iso" "$tmp/user-data" "$tmp/meta-data"
 # Use host CPU with KVM; QEMU's max
 # model is the TCG fallback for runners without usable nested virtualization.
@@ -61,4 +62,15 @@ for ((i=0; i<180; i++)); do
 done
 "$ready" || { echo "Guest SSH did not become ready" >&2; exit 1; }
 # Send script via stdin. The target is a fixed registry reference in CI.
-ssh "${ssh_opts[@]}" ci@127.0.0.1 sudo bash -s -- "$target" < tests/guest-smoke.sh
+if ssh "${ssh_opts[@]}" ci@127.0.0.1 sudo bash -s -- "$target" "$expected_hostname" < tests/guest-smoke.sh; then
+  echo "VM smoke test passed."
+else
+  rc=$?
+  # This is an isolated CI guest with disposable credentials. Capture relevant
+  # services to diagnose any remaining failure without modifying the VM.
+  ssh "${ssh_opts[@]}" ci@127.0.0.1 sudo journalctl -b --no-pager -n 120 \
+    -u cloud-init-local.service -u cloud-init-network.service -u cloud-init-main.service \
+    -u cloud-config.service -u cloud-final.service -u systemd-hostnamed.service \
+    -u tailscaled.service || true
+  exit "$rc"
+fi
