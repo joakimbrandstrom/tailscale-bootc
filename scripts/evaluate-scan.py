@@ -19,8 +19,7 @@ def require(condition, message):
         raise ValueError(message)
 
 
-def validate_sbom(path):
-    sbom = load(path)
+def validate_sbom(sbom):
     distro = sbom["distro"]
     require(distro["id"] == "fedora" and bool(distro["versionID"]),
             "Syft did not identify a versioned Fedora OS")
@@ -68,7 +67,7 @@ def valid_path(path):
 
 def finding_paths(report):
     """Emit only valid exact paths for RPM ownership checks."""
-    matches = high_risk(load(report)["matches"])
+    matches = high_risk(report["matches"])
     return sorted({path for match in matches for path in paths(match) if valid_path(path)})
 
 
@@ -126,8 +125,8 @@ def upstream_evidence(match, base_paths, owners, inventory):
 
 def evaluate(directory, go_status):
     require(go_status in {0, 23}, "Invalid Govulncheck exit status")
-    candidate_version = validate_sbom(directory / "sbom.syft.json")
-    base_version = validate_sbom(directory / "base-sbom.syft.json")
+    candidate_version = validate_sbom(load(directory / "sbom.syft.json"))
+    base_version = validate_sbom(load(directory / "base-sbom.syft.json"))
     require(candidate_version == base_version, "Candidate changed Fedora major version")
     base = validate_grype(directory / "base-vulnerabilities.json", base_version)
     final = validate_grype(directory / "vulnerabilities.json", candidate_version)
@@ -172,17 +171,24 @@ def evaluate(directory, go_status):
     return 23 if blocked or go_status else 0
 
 
+def main(args):
+    # The scanner passes JSON via stdin or runs in its designated evidence
+    # directory. Never take a filename or directory from CLI arguments.
+    if args == ["validate-sbom"]:
+        validate_sbom(json.load(sys.stdin))
+        return 0
+    if args == ["finding-paths"]:
+        for path in finding_paths(json.load(sys.stdin)):
+            print(path)
+        return 0
+    if len(args) == 2 and args[0] == "evaluate":
+        return evaluate(Path.cwd(), int(args[1]))
+    raise ValueError("Expected validate-sbom, finding-paths, or evaluate GO_STATUS")
+
+
 if __name__ == "__main__":
     try:
-        if sys.argv[1] == "validate-sbom":
-            validate_sbom(Path(sys.argv[2]))
-        elif sys.argv[1] == "finding-paths":
-            for path in finding_paths(Path(sys.argv[2])):
-                print(path)
-        elif sys.argv[1] == "evaluate":
-            sys.exit(evaluate(Path(sys.argv[2]), int(sys.argv[3])))
-        else:
-            raise ValueError("Unknown scanner evaluation command")
+        sys.exit(main(sys.argv[1:]))
     except (ValueError, KeyError, TypeError, OSError) as exc:
         print(f"Scan evidence invalid: {exc}", file=sys.stderr)
         sys.exit(1)
