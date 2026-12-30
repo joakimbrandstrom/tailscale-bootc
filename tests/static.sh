@@ -11,3 +11,25 @@ grep -qx 'PermitRootLogin no' config/00-appliance.conf
 grep -q 'systemctl mask bootc-fetch-apply-updates.timer' Containerfile
 ! grep -R -E 'tskey-(auth|api|client)-[a-zA-Z0-9]+' config examples
 echo "Static checks passed."
+
+# Test the publish gate without Docker/Podman. Only the image-ID inspection
+# call is simulated; missing and mismatched markers must fail closed.
+scratch=$(mktemp -d)
+trap 'rm -rf "$scratch"' EXIT
+mkdir -p "$scratch/bin" "$scratch/results"
+cat > "$scratch/bin/sudo" <<'MOCK'
+#!/usr/bin/env bash
+set -euo pipefail
+[[ "$*" == "podman image inspect --format {{.Id}} localhost/test:ci" ]]
+printf '%s\n' sha256:test-image
+MOCK
+chmod +x "$scratch/bin/sudo"
+check_gate() {
+  PATH="$scratch/bin:$PATH" bash scripts/security-gate.sh localhost/test:ci "$scratch/results"
+}
+if check_gate; then echo "Missing marker accepted" >&2; exit 1; fi
+printf '%s\n' sha256:other-image > "$scratch/results/scan-gate-passed"
+if check_gate; then echo "Mismatched marker accepted" >&2; exit 1; fi
+printf '%s\n' sha256:test-image > "$scratch/results/scan-gate-passed"
+check_gate
+echo "Security gate tests passed."

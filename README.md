@@ -139,7 +139,7 @@ insecure registry settings.
 ## Local development
 
 Run from the root of this repo on a disposable Linux x86_64 build host with
-rootful Podman, sufficient free disk space, QEMU, cloud-image-utils and zstd.
+rootful Podman, sufficient free disk space, Python 3, QEMU, cloud-image-utils and zstd.
 Image Builder needs privileged access to create disk images.
 
 ```bash
@@ -159,9 +159,27 @@ channel, and packet forwarding across isolated virtual interfaces. It does
 not authenticate to Tailscale or test real tailnet grants, exit nodes,
 throughput or Proxmox/UniFi integration.
 
-The scan gate blocks fixable HIGH and CRITICAL vulnerabilities. Unfixed issues
-remain in the complete vulnerability report. A failure prevents promotion;
-review the scan instead of disabling it blindly.
+The detected-vulnerability gate blocks fixable HIGH and CRITICAL findings.
+Unfixed issues remain in the full vulnerability report. Scanner errors also
+block publication. Functional disk-building and QEMU tests continue after
+a scan failure so independent boot problems are visible in the same run.
+The final gate fails the workflow and blocks signing and publication unless
+the exact image passed the scan.
+
+The first pipeline on December 30, 2026 passed the container build but
+reported HIGH-severity Go and Go-module findings in the upstream base and
+the official Tailscale 1.106.6 RPM. A fix to a Go library in Trivy does not
+necessarily mean a fixed vendor RPM is available. The project does not
+silence those findings or substitute an unreviewed build.
+
+**Coverage limitation:** [Trivy does not support CentOS Stream OS vulnerability
+matching](https://trivy.dev/docs/latest/guide/coverage/os/). A pass of the
+detected-vulnerability gate is therefore not a full OS vulnerability
+assessment. The workflow retains `rpm-inventory.tsv` (the installed RPMs)
+and `scan-coverage.txt` alongside the SBOM, full vulnerability report and
+`blocking-vulnerabilities.json`. Review the RPM inventory against vendor
+advisories independently; evaluate a supported distribution/scanner before
+claiming complete OS vulnerability coverage.
 
 ## Reference documentation
 

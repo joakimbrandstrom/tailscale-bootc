@@ -31,6 +31,9 @@ jobs:
       - run: bash scripts/ci-prepare.sh
       - run: bash scripts/build.sh "$LOCAL_IMAGE"
       - name: Scan and generate SBOM
+        id: scan
+        # Continue functional validation even if findings block promotion.
+        continue-on-error: true
         run: bash scripts/scan.sh "$LOCAL_IMAGE"
       - name: Build bootable disk
         run: bash scripts/disk.sh "$LOCAL_IMAGE" "$UPDATE_IMAGE"
@@ -47,8 +50,21 @@ jobs:
           path: |
             dist/vulnerabilities.json
             dist/sbom.cdx.json
+            dist/blocking-vulnerabilities.json
+            dist/rpm-inventory.tsv
+            dist/scan-coverage.txt
           if-no-files-found: ignore
           retention-days: 14
+      - name: Enforce vulnerability gate
+        if: always() && !cancelled()
+        env:
+          SCAN_OUTCOME: ${{ steps.scan.outcome }}
+        run: |
+          test "$SCAN_OUTCOME" = success || {
+            echo "::error::Vulnerability scan failed or reported blocking findings. No image may be promoted."
+            exit 1
+          }
+          bash scripts/security-gate.sh "$LOCAL_IMAGE"
       - name: Install Cosign
         uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
       - name: Log in to GHCR
