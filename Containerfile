@@ -19,8 +19,10 @@ LABEL org.opencontainers.image.title="Tailscale bootc" \
 
 # All OS/package changes happen at build time. Refresh the OS packages as well
 # as installing runtime dependencies; no compiler or module cache is shipped.
+# BIOS installation is part of the QCOW2 build and the Proxmox/CI boot path.
 RUN dnf -y upgrade --refresh && \
-    dnf -y install qemu-guest-agent cloud-init openssh-server sudo iproute iputils jq nftables iptables-nft && \
+    dnf -y install qemu-guest-agent cloud-init openssh-server sudo iproute iputils jq nftables iptables-nft \
+      grub2-pc grub2-pc-modules grub2-tools && \
     dnf clean all && rm -rf /var/cache/dnf /var/cache/libdnf5
 
 COPY --from=tailscale-builder /out/root/ /

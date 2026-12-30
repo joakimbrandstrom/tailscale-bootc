@@ -238,7 +238,8 @@ the exact image passed the scan.
 ### Test-only builds when security blocks a release
 
 If the scanner completes and reports blocking vulnerability findings **and**
-the QCOW2 passes the VM smoke test, the release workflow uploads a temporary
+the QCOW2 passes the VM smoke test, the release workflow or same-repository
+PR validation workflow uploads a temporary
 `TEST-ONLY-UNRELEASED-tailscale-bootc-x86_64-<run-id>` Actions artifact.
 Find it under the specific [Actions run](https://github.com/joakimbrandstrom/tailscale-bootc/actions).
 It contains a compressed disk, the vulnerability reports, SBOM, RPM inventory,
@@ -293,6 +294,15 @@ The signed release (or clearly marked isolated-test artifact) retains:
 - `fedora-go-diagnostics.txt` (supplemental symbol-level checks and file hashes
   for inherited Fedora Go executables, not a basis for ignoring module matches)
 
+Initial Fedora validation confirmed that both locally built Tailscale binaries
+pass Govulncheck. Fedora's current Podman/Skopeo packages still have vulnerable
+embedded dependency symbols, Toolbox also has findings, and Cloud-init pulls
+in vulnerable OAuthlib. Podman and Skopeo are required by the packaged bootc
+runtime; do not remove them or ignore base image matches. We rely on reviewed
+upstream Fedora package updates (including rebuilds for patched dependencies)
+and retain the security gate. A VM-tested but vulnerability-blocked disk is
+only for the isolated test use described above.
+
 Do not use a successful scan to infer full security coverage. New upstream
 findings can block future stable images. Never delete OSTree storage to
 silence alerts or bypass the gate; update/rebuild the affected upstream
@@ -300,6 +310,8 @@ components and run CI again.
 
 The image includes a bootc install configuration declaring XFS as its
 underlying root filesystem; this is required for the image-builder manifest.
+The image includes Fedora GRUB BIOS installation tools and modules for
+the QCOW2/Proxmox boot path. The build verifies these before image creation.
 Cloud-init does not try to resize the immutable root filesystem. Configure
 disk size using image-builder or Proxmox and manage underlying writable
 storage expansion separately.

@@ -30,6 +30,7 @@ jobs:
       - name: Build bootable disk
         run: bash scripts/disk.sh "$LOCAL_IMAGE" "$UPDATE_IMAGE"
       - name: Test a pristine disk in QEMU
+        id: vm
         run: |
           mapfile -t disks < <(find output -type f -name '*.qcow2')
           test "${#disks[@]}" -eq 1
@@ -53,6 +54,27 @@ jobs:
             dist/tailscale-build.txt
             dist/fedora-go-diagnostics.txt
           if-no-files-found: ignore
+          retention-days: 7
+      - name: Prepare isolated-test artifact (security-blocked build)
+        id: test_artifact
+        if: steps.scan.outcome == 'failure' && steps.vm.outcome == 'success' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        run: |
+          if [[ ! -s dist/scan-gate-blocked ]]; then
+            echo "Scanner did not complete with confirmed findings; skipping test-only artifact."
+            exit 0
+          fi
+          mapfile -t disks < <(find output -type f -name '*.qcow2')
+          test "${#disks[@]}" -eq 1
+          bash scripts/test-artifact.sh "$LOCAL_IMAGE" "${disks[0]}"
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+      - name: Upload TEST-ONLY image (not a release)
+        if: steps.test_artifact.outputs.ready == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: TEST-ONLY-UNRELEASED-tailscale-bootc-x86_64-${{ github.run_id }}
+          path: test-artifact/
+          compression-level: 0
+          if-no-files-found: error
           retention-days: 7
       - name: Enforce vulnerability gate
         if: always() && !cancelled()

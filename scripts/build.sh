@@ -12,9 +12,12 @@ digest=$(sudo podman image inspect --format '{{.Digest}}' "$base")
 base_ref="${base%:*}@$digest"
 sudo podman build --pull=always --layers=false --build-arg "BASE_IMAGE=$base_ref" --tag "$image" .
 sudo podman run --rm --entrypoint /usr/bin/rpm "$image" -q \
-  qemu-guest-agent cloud-init openssh-server
+  qemu-guest-agent cloud-init openssh-server grub2-pc grub2-pc-modules grub2-tools
 sudo podman run --rm --entrypoint /usr/bin/tailscale "$image" version
 sudo podman run --rm --entrypoint /usr/sbin/tailscaled "$image" --version
 # Fail early if the disk builder cannot discover the required root filesystem.
 sudo podman run --rm --entrypoint /usr/bin/bootc "$image" install print-configuration |
   jq -e '(.filesystem.root.type // ."root-fs-type") == "xfs"'
+# BIOS support must be present in the candidate before image-builder runs.
+sudo podman run --rm --entrypoint /usr/bin/test "$image" -x /usr/sbin/grub2-install
+sudo podman run --rm --entrypoint /usr/bin/test "$image" -f /usr/lib/grub/i386-pc/modinfo.sh
