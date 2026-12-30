@@ -4,6 +4,13 @@ for script in scripts/*.sh tests/*.sh build/*.sh; do
   bash -n "$script"
 done
 test -f Containerfile
+# Do not reintroduce a staged /usr/sbin directory onto the merged Fedora base.
+if grep -Eq '^COPY --from=tailscale-builder /out/root/? /$' Containerfile ||
+   grep -q '[$]root/usr/sbin' build/build-tailscale.sh; then
+  echo "Tailscale staging must not overwrite Fedora's merged /usr/sbin." >&2
+  exit 1
+fi
+grep -qx 'COPY --from=tailscale-builder /out/root/usr/bin/tailscaled /usr/bin/tailscaled' Containerfile
 grep -qx 'net.ipv4.ip_forward = 1' config/90-tailscale-forwarding.conf
 grep -qx 'net.ipv6.conf.all.forwarding = 1' config/90-tailscale-forwarding.conf
 grep -qx 'PasswordAuthentication no' config/00-appliance.conf

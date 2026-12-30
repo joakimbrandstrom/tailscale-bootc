@@ -332,7 +332,9 @@ dependency versions current via reviewed Renovate updates.
 The image includes a bootc install configuration declaring XFS as its
 underlying root filesystem; this is required for the image-builder manifest.
 The image includes Fedora GRUB BIOS installation tools and modules for
-the QCOW2/Proxmox boot path. The build verifies these before image creation.
+the QCOW2/Proxmox boot path. Both Tailscale executables are staged into
+`/usr/bin` to preserve Fedora’s merged `/usr/sbin` layout. The completed
+container is checked for the legacy bootloader and service paths before disk creation.
 Cloud-init does not try to resize the immutable root filesystem. Configure
 disk size using image-builder or Proxmox and manage underlying writable
 storage expansion separately.

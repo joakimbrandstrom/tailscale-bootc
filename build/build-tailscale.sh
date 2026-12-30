@@ -44,10 +44,10 @@ go mod verify
 export GOFLAGS=-mod=readonly
 root=/out/root
 metadata="$root/usr/share/tailscale-build"
-mkdir -p "$metadata" "$root/usr/bin" "$root/usr/sbin"
+mkdir -p "$metadata" "$root/usr/bin"
 ./build_dist.sh -o "$root/usr/bin/tailscale" ./cmd/tailscale
-./build_dist.sh -o "$root/usr/sbin/tailscaled" ./cmd/tailscaled
-for binary in "$root/usr/bin/tailscale" "$root/usr/sbin/tailscaled"; do
+./build_dist.sh -o "$root/usr/bin/tailscaled" ./cmd/tailscaled
+for binary in "$root/usr/bin/tailscale" "$root/usr/bin/tailscaled"; do
   go version -m "$binary" | tee "$metadata/$(basename "$binary").buildinfo"
   grep -F $'\tdep\tgolang.org/x/net\t'"$resolved_xnet"$'\t' "$metadata/$(basename "$binary").buildinfo"
   # Check the embedded compiler, not just the builder's Go version.

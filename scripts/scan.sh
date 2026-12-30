@@ -100,7 +100,7 @@ sudo python3 scripts/evaluate-scan.py finding-paths "$output/vulnerabilities.jso
 # in the VM installs or runs the scanner/compiler.
 container=$(sudo podman create "$image")
 sudo podman cp "$container:/usr/bin/tailscale" "$scratch/bin/tailscale"
-sudo podman cp "$container:/usr/sbin/tailscaled" "$scratch/bin/tailscaled"
+sudo podman cp "$container:/usr/bin/tailscaled" "$scratch/bin/tailscaled"
 sudo podman cp "$container:/usr/share/tailscale-build" "$scratch/build"
 # Diagnostic-only symbol checks on known base executables. The complete Grype
 # module-level report and release threshold remain unchanged. Preserve exact

@@ -29,7 +29,9 @@ jobs:
           persist-credentials: false
       - run: bash tests/static.sh
       - run: bash scripts/ci-prepare.sh
-      - run: bash scripts/build.sh "$LOCAL_IMAGE"
+      - name: Build and verify container
+        id: build
+        run: bash scripts/build.sh "$LOCAL_IMAGE"
       - name: Scan and generate SBOM
         id: scan
         # Continue functional validation even if findings block promotion.
@@ -88,7 +90,7 @@ jobs:
           if-no-files-found: error
           retention-days: 7
       - name: Enforce vulnerability gate
-        if: always() && !cancelled()
+        if: always() && !cancelled() && steps.build.outcome == 'success'
         env:
           SCAN_OUTCOME: ${{ steps.scan.outcome }}
         run: |
