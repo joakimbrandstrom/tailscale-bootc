@@ -1,0 +1,8 @@
+/output/
+/dist/
+*.qcow2
+*.qcow2.zst
+*.img
+*.iso
+*.tar
+*.log

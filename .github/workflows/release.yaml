@@ -1,0 +1,67 @@
+name: Build and release appliance
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '37 3 * * 1'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: release-main
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: write
+      packages: write
+      id-token: write
+    env:
+      LOCAL_IMAGE: localhost/tailscale-bootc:ci
+      UPDATE_IMAGE: ghcr.io/joakimbrandstrom/tailscale-bootc:stable
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - run: bash tests/static.sh
+      - run: bash scripts/ci-prepare.sh
+      - run: bash scripts/build.sh "$LOCAL_IMAGE"
+      - name: Scan and generate SBOM
+        run: bash scripts/scan.sh "$LOCAL_IMAGE"
+      - name: Build bootable disk
+        run: bash scripts/disk.sh "$LOCAL_IMAGE" "$UPDATE_IMAGE"
+      - name: Test a pristine disk in QEMU
+        run: |
+          mapfile -t disks < <(find output -type f -name '*.qcow2')
+          test "${#disks[@]}" -eq 1
+          bash tests/vm-smoke.sh "${disks[0]}" "$UPDATE_IMAGE"
+      - name: Retain scan results
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: scan-results
+          path: |
+            dist/vulnerabilities.json
+            dist/sbom.cdx.json
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Install Cosign
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - name: Log in to GHCR
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+      - name: Sign, promote and release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mapfile -t disks < <(find output -type f -name '*.qcow2')
+          test "${#disks[@]}" -eq 1
+          bash scripts/publish.sh "$LOCAL_IMAGE" "${disks[0]}" "$UPDATE_IMAGE"
+      - name: Log out
+        if: always()
+        run: docker logout ghcr.io || true

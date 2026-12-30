@@ -1,2 +1,173 @@
-# tailscale-bootc
-Bootc repo for running tailscale
+# Tailscale bootc
+
+An image-mode Linux VM appliance for running a dedicated Tailscale subnet router.
+The full OS is delivered through an OCI image; upgrades are transactional and
+do not require installing packages on a live VM.
+
+**Status:** initial implementation. The release workflow must finish successfully
+before the first downloadable VM image and stable OCI image are available.
+
+## What's included
+
+- CentOS Stream 10 bootc x86_64 base (CPU must support x86-64-v3).
+- Tailscale stable RPM, started as a native systemd service.
+- IPv4 and IPv6 forwarding; SELinux remains enforcing.
+- QEMU guest agent and Cloud-init (NoCloud / ConfigDrive).
+- SSH public-key access; password authentication and direct root login disabled.
+- GitHub Actions for builds, vulnerability scanning, CycloneDX SBOM, QEMU boot
+  testing, signed OCI images and compressed QCOW2 releases.
+- No tailnet, authentication key, subnet selection or personal network configuration
+  in the image.
+
+## Install on Proxmox
+
+1. Download the latest tested x86_64 QCOW2 from
+   [Releases](https://github.com/joakimbrandstrom/tailscale-bootc/releases).
+2. Download its checksum manifest, Sigstore bundle and other assets. Verify
+   the signature and checksums before using the disk (see below).
+3. Decompress with `unzstd tailscale-bootc-x86_64.qcow2.zst`.
+4. Create a VM (suggested starting point: 1–2 vCPU, 2–4 GiB RAM, 16+ GiB disk).
+   Use CPU type `host` or another x86-64-v3 compatible model.
+   Import the QCOW2 as the boot disk, use a VirtIO network device, enable the
+   QEMU guest agent and attach a Cloud-init drive. Use the same boot mode as
+   the tested disk (legacy BIOS in the CI QEMU test).
+5. Configure the Cloud-init username and SSH public key (and IP details, if
+   DHCP is not desired). The VM has no baked-in login credential. For custom
+   user-data see [the example](examples/user-data.yaml).
+6. Boot the VM, connect using SSH, then enroll it in your tailnet.
+
+Example import (choose your own VM ID, storage and bridge; this does not create
+the VM):
+
+```bash
+qm importdisk <VMID> tailscale-bootc-x86_64.qcow2 <STORAGE>
+```
+
+Attach the resulting unused disk, select it as the boot device, and enable the
+guest agent and Cloud-init in Proxmox before first boot.
+
+### Configure routing
+
+The daemon runs at startup, but the VM does not join any tailnet or advertise
+any route until an administrator configures it. In this example, replace the
+documentation-only address range with your actual approved subnet.
+
+```bash
+sudo tailscale up
+sudo tailscale set --advertise-routes=192.0.2.0/24
+sudo tailscale status
+```
+
+Approve the route in the Tailscale admin console and configure tailnet grants
+for the intended destinations and ports. Put the VM on a network that is
+allowed to reach only the intended services, and keep the upstream firewall
+policy restrictive. Do not advertise unintended networks or configure an exit
+node unless you specifically intend to provide that access.
+
+Tailscale uses its standard Linux default subnet-route SNAT behaviour. If you
+disable SNAT, configure return routes and test firewall policy explicitly.
+
+For unattended enrollment, inject a short-lived, appropriately tagged
+authentication key at deployment time through your secret-management
+mechanism, never through an image layer or repository. Keep the node state
+(`/var/lib/tailscale`) private and persistent. Do not clone an already
+enrolled disk: cloned nodes must enroll independently.
+
+## Verify the published artifacts
+
+The release pipeline uses GitHub Actions OIDC keyless Cosign signatures.
+For an OCI image use the immutable reference from `image-reference.txt`:
+
+```bash
+cosign verify \
+  --certificate-identity 'https://github.com/joakimbrandstrom/tailscale-bootc/.github/workflows/release.yaml@refs/heads/main' \
+  --certificate-oidc-issuer 'https://token.actions.githubusercontent.com' \
+  "$(cat image-reference.txt)"
+```
+
+Verify the release manifest and all downloaded files:
+
+```bash
+cosign verify-blob \
+  --bundle SHA256SUMS.sigstore.json \
+  --certificate-identity 'https://github.com/joakimbrandstrom/tailscale-bootc/.github/workflows/release.yaml@refs/heads/main' \
+  --certificate-oidc-issuer 'https://token.actions.githubusercontent.com' \
+  SHA256SUMS
+sha256sum --check SHA256SUMS
+```
+
+The stable registry reference is
+`ghcr.io/joakimbrandstrom/tailscale-bootc:stable`. GitHub may create a GHCR
+package as **private** on first publication; the maintainer must make the
+package public in its settings for anonymous VM pulls (or provide registry
+credentials on each deployment).
+
+## OS updates
+
+Pushes to main and a weekly schedule rebuild the image from the moving CentOS
+base and Tailscale's stable RPM repository. Only an image passing the build,
+scan and QEMU checks is signed and promoted to `stable`.
+
+On the VM:
+
+```bash
+sudo bootc status
+sudo bootc upgrade
+sudo systemctl reboot
+```
+
+A reboot is required to activate the staged OS; it interrupts router service.
+If needed, roll back to the previous deployment:
+
+```bash
+sudo bootc rollback
+sudo systemctl reboot
+```
+
+The default bootc automatic fetch/apply timer is masked in this image to avoid
+unexpected network outages. To opt into upstream automated updates/reboots,
+inspect the unit and set a maintenance policy first. Keep identity/state
+backups separate from OS rollback.
+
+**Trust boundary:** signatures are published and verified in CI. The default VM
+does not install a custom Sigstore-enforcing containers policy; `bootc upgrade`
+uses the configured registry trust policy, not automatic keyless signature
+enforcement. For strict end-to-end signature enforcement, configure and test a
+site-specific signing policy before enabling unattended updates. Avoid
+insecure registry settings.
+
+## Local development
+
+Run from the root of this repo on a disposable Linux x86_64 build host with
+rootful Podman, sufficient free disk space, QEMU, cloud-image-utils and zstd.
+Image Builder needs privileged access to create disk images.
+
+```bash
+bash tests/static.sh
+bash scripts/build.sh localhost/tailscale-bootc:dev
+bash scripts/scan.sh localhost/tailscale-bootc:dev
+bash scripts/disk.sh localhost/tailscale-bootc:dev ghcr.io/joakimbrandstrom/tailscale-bootc:stable
+# Supply the exact QCOW2 path emitted by disk.sh:
+bash tests/vm-smoke.sh output/<path-to-image.qcow2> ghcr.io/joakimbrandstrom/tailscale-bootc:stable
+```
+
+No publishing credentials are needed to run tests. CI creates a temporary
+QEMU overlay and NoCloud seed with an ephemeral SSH key; the released disk
+is unchanged. The guest test checks SELinux, forwarding sysctls, Tailscale
+and guest-agent service health, Cloud-init provisioning, the embedded update
+channel, and packet forwarding across isolated virtual interfaces. It does
+not authenticate to Tailscale or test real tailnet grants, exit nodes,
+throughput or Proxmox/UniFi integration.
+
+The scan gate blocks fixable HIGH and CRITICAL vulnerabilities. Unfixed issues
+remain in the complete vulnerability report. A failure prevents promotion;
+review the scan instead of disabling it blindly.
+
+## Reference documentation
+
+- [Tailscale for Linux](https://tailscale.com/docs/install/linux)
+- [Tailscale subnet routers](https://tailscale.com/docs/features/subnet-routers)
+- [Tailscale stable packages](https://pkgs.tailscale.com/stable/)
+- [bootc](https://github.com/bootc-dev/bootc)
+- [OSBuild image-builder](https://github.com/osbuild/image-builder)
+- [Cosign](https://docs.sigstore.dev/cosign/)

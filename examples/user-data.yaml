@@ -1,0 +1,14 @@
+#cloud-config
+hostname: tailscale-router
+manage_etc_hosts: true
+users:
+  - name: router
+    groups: [wheel]
+    shell: /bin/bash
+    lock_passwd: true
+    sudo: ["ALL=(ALL) NOPASSWD:ALL"]
+    ssh_authorized_keys:
+      - REPLACE_WITH_YOUR_SSH_PUBLIC_KEY
+ssh_pwauth: false
+disable_root: true
+# Deliberately do not bake credentials or advertise routes automatically.

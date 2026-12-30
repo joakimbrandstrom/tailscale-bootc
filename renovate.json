@@ -1,0 +1,21 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:recommended",
+    "helpers:pinGitHubActionDigests"
+  ],
+  "dependencyDashboard": true,
+  "customManagers": [
+    {
+      "customType": "regex",
+      "managerFilePatterns": [
+        "scripts/scan.sh"
+      ],
+      "matchStrings": [
+        "ghcr[.]io/aquasecurity/trivy:(?<currentValue>[0-9]+[.][0-9]+[.][0-9]+)"
+      ],
+      "depNameTemplate": "ghcr.io/aquasecurity/trivy",
+      "datasourceTemplate": "docker"
+    }
+  ]
+}

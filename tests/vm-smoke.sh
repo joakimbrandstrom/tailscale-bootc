@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+disk=$(realpath "${1:?Usage: vm-smoke.sh DISK UPDATE_IMAGE}")
+target=${2:?Expected bootc image reference}
+tmp=$(mktemp -d)
+qemu_pid=
+cleanup() {
+  if [[ -n "$qemu_pid" ]]; then
+    kill "$qemu_pid" 2>/dev/null || true
+    wait "$qemu_pid" 2>/dev/null || true
+  fi
+  if [[ -f "$tmp/serial.log" ]]; then tail -n 100 "$tmp/serial.log"; fi
+  rm -rf "$tmp"
+}
+trap cleanup EXIT
+# Boot a copy-on-write overlay so the release disk never contains CI keys,
+# machine identity, cloud-init state, or test data.
+qemu-img create -f qcow2 -F qcow2 -b "$disk" "$tmp/overlay.qcow2"
+ssh-keygen -q -t ed25519 -N '' -f "$tmp/id_ed25519"
+cat > "$tmp/user-data" <<CLOUD
+#cloud-config
+users:
+  - name: ci
+    groups: [wheel]
+    shell: /bin/bash
+    lock_passwd: true
+    sudo: ["ALL=(ALL) NOPASSWD:ALL"]
+    ssh_authorized_keys:
+      - $(cat "$tmp/id_ed25519.pub")
+ssh_pwauth: false
+CLOUD
+printf 'instance-id: smoke-test\nlocal-hostname: smoke-test\n' > "$tmp/meta-data"
+cloud-localds "$tmp/seed.iso" "$tmp/user-data" "$tmp/meta-data"
+# CentOS Stream 10 requires x86-64-v3. Use host CPU with KVM; QEMU's max
+# model is the TCG fallback for runners without usable nested virtualization.
+accel=(-accel tcg -cpu max)
+if [[ -r /dev/kvm && -w /dev/kvm ]]; then
+  accel=(-accel kvm -cpu host)
+fi
+qemu-system-x86_64 "${accel[@]}" -m 4096 -smp 2 \
+  -display none -serial "file:$tmp/serial.log" \
+  -drive "file=$tmp/overlay.qcow2,if=virtio,format=qcow2" \
+  -drive "file=$tmp/seed.iso,if=virtio,format=raw,readonly=on" \
+  -netdev user,id=net0,hostfwd=tcp:127.0.0.1:2222-:22 \
+  -device virtio-net-pci,netdev=net0 \
+  -device virtio-serial-pci \
+  -chardev socket,id=qga,path="$tmp/qga.sock",server=on,wait=off \
+  -device virtserialport,chardev=qga,name=org.qemu.guest_agent.0 &
+qemu_pid=$!
+ssh_opts=(-i "$tmp/id_ed25519" -p 2222 -o BatchMode=yes -o ConnectTimeout=5
+  -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="$tmp/known_hosts")
+ready=false
+for ((i=0; i<180; i++)); do
+  kill -0 "$qemu_pid" || exit 1
+  if ssh "${ssh_opts[@]}" ci@127.0.0.1 'true' 2>/dev/null; then
+    ready=true
+    break
+  fi
+  sleep 5
+done
+"$ready" || { echo "Guest SSH did not become ready" >&2; exit 1; }
+# Send script via stdin. The target is a fixed registry reference in CI.
+ssh "${ssh_opts[@]}" ci@127.0.0.1 sudo bash -s -- "$target" < tests/guest-smoke.sh
