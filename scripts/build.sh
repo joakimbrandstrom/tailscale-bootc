@@ -5,7 +5,7 @@ image=${1:-localhost/tailscale-bootc:dev}
 # Keep the exact upstream base for the baseline scan. A moving tag is resolved
 # before the build; the final image records the immutable source reference.
 base=$(sed -n 's/^ARG BASE_IMAGE=//p' Containerfile)
-test -n "$base"
+[[ -n "$base" ]]
 sudo podman pull "$base"
 digest=$(sudo podman image inspect --format '{{.Digest}}' "$base")
 [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]

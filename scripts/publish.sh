@@ -39,7 +39,8 @@ printf '%s\n' "$ref" > dist/image-reference.txt
 )
 # Promote the exact signed digest, not a rebuild or an untested image.
 skopeo copy --preserve-digests --authfile "$HOME/.docker/config.json" "docker://$ref" "docker://$target"
-test "$(skopeo inspect --authfile "$HOME/.docker/config.json" --format '{{.Digest}}' "docker://$target")" = "$digest"
+promoted_digest=$(skopeo inspect --authfile "$HOME/.docker/config.json" --format '{{.Digest}}' "docker://$target")
+[[ "$promoted_digest" == "$digest" ]]
 
 gh release create "$tag" \
   --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Tailscale bootc $tag" \

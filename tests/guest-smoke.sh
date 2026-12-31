@@ -39,9 +39,9 @@ fi
 set -x
 target=${1:?Expected bootc image reference}
 expected_hostname=${2:?Expected NoCloud hostname}
-test "$(getenforce)" = Enforcing
-test "$(sysctl -n net.ipv4.ip_forward)" = 1
-test "$(sysctl -n net.ipv6.conf.all.forwarding)" = 1
+[[ "$(getenforce)" == Enforcing ]]
+[[ "$(sysctl -n net.ipv4.ip_forward)" == 1 ]]
+[[ "$(sysctl -n net.ipv6.conf.all.forwarding)" == 1 ]]
 systemctl is-active --quiet tailscaled.service
 systemctl is-active --quiet qemu-guest-agent.service
 systemctl is-active --quiet sshd.service
@@ -53,7 +53,7 @@ set +x
 # Separate waiting from JSON output so progress messages cannot corrupt it.
 cloud-init status --wait >/dev/null || cloud_init_wait_rc=$?
 cloud_init_status=$(cloud-init status --format json) || cloud_init_rc=$?
-test "$cloud_init_wait_rc" -eq "$cloud_init_rc"
+[[ "$cloud_init_wait_rc" -eq "$cloud_init_rc" ]]
 printf '%s\n' "$cloud_init_status" | jq '{status,extended_status,detail,errors,recoverable_errors}'
 actual_hostname=$(cat /proc/sys/kernel/hostname)
 if ! validate_cloud_init_status "$cloud_init_rc" "$expected_hostname" "$actual_hostname" <<< "$cloud_init_status"; then
@@ -67,7 +67,7 @@ set -x
 bootc status --json | jq -e --arg target "$target" '.. | strings | select(. == $target)' >/dev/null
 tailscale version
 # Verify the actual local daemon socket without authenticating to a tailnet.
-test -S /run/tailscale/tailscaled.sock
+[[ -S /run/tailscale/tailscaled.sock ]]
 tailscale status --json | jq -e '(.BackendState == "NeedsLogin") or (.BackendState == "NoState") or (.BackendState == "Stopped")' >/dev/null
 # No tailnet login is performed in this test, so no route is advertised.
 # This verifies forwarding across two isolated test networks using the

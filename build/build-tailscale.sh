@@ -10,12 +10,15 @@ sftp=${4:?Missing patched sftp version}
 [[ "$commit" =~ ^[0-9a-f]{40}$ ]]
 git clone --depth 1 --branch "$version" https://github.com/tailscale/tailscale.git tailscale
 cd tailscale
-test "$(git rev-parse HEAD)" = "$commit"
-test "$(cat VERSION.txt)" = "${version#v}"
+checked_commit=$(git rev-parse HEAD)
+[[ "$checked_commit" == "$commit" ]]
+checked_version=$(cat VERSION.txt)
+[[ "$checked_version" == "${version#v}" ]]
 # GOTOOLCHAIN=local prevents Go silently reverting to the vulnerable toolchain
 # or downloading a different compiler. The Go checksum database remains on.
 go version
-test "$(go env GOSUMDB)" != off
+gosumdb=$(go env GOSUMDB)
+[[ -n "$gosumdb" && "$gosumdb" != off ]]
 # Upgrade only the known vulnerable module and whatever transitive versions
 # its updated go.mod requires. Record the exact dependency delta.
 apply_floor() {
@@ -28,10 +31,12 @@ apply_floor() {
 }
 resolved_version() {
   local module=$1 minimum=$2 resolved
-  test "$(go list -m -f '{{if .Replace}}replaced{{else}}original{{end}}' "$module")" = original
+  local replacement_status
+  replacement_status=$(go list -m -f '{{if .Replace}}replaced{{else}}original{{end}}' "$module")
+  [[ "$replacement_status" == original ]]
   resolved=$(go list -m -f '{{.Version}}' "$module")
   [[ "$resolved" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
-  test "$(printf '%s\n' "$resolved" "$minimum" | sort -V | tail -n 1)" = "$resolved"
+  [[ "$(printf '%s\n' "$resolved" "$minimum" | sort -V | tail -n 1)" == "$resolved" ]]
   printf '%s\n' "$resolved"
 }
 # The second floor addresses GO-2026-7077, found in the daemon by Govulncheck.
