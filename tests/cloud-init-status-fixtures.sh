@@ -2,7 +2,8 @@
 set -euo pipefail
 
 check() {
-  printf '%s\n' "$1" | bash tests/guest-smoke.sh --validate-cloud-init-status "$2" smoke-test "$3"
+  local status_json=$1 status_rc=$2 actual_hostname=$3
+  printf '%s\n' "$status_json" | bash tests/guest-smoke.sh --validate-cloud-init-status "$status_rc" smoke-test "$actual_hostname"
 }
 expect_reject() {
   if check "$@"; then

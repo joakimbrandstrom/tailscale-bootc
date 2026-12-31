@@ -3,7 +3,7 @@ set -euo pipefail
 for script in scripts/*.sh tests/*.sh build/*.sh; do
   bash -n "$script"
 done
-test -f Containerfile
+[[ -f Containerfile ]]
 # Do not reintroduce a staged /usr/sbin directory onto the merged Fedora base.
 if grep -Eq '^COPY --from=tailscale-builder /out/root/? /$' Containerfile ||
    grep -q '[$]root/usr/sbin' build/build-tailscale.sh; then
