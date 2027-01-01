@@ -69,10 +69,23 @@ tailscale version
 # Verify the actual local daemon socket without authenticating to a tailnet.
 [[ -S /run/tailscale/tailscaled.sock ]]
 tailscale status --json | jq -e '(.BackendState == "NeedsLogin") or (.BackendState == "NoState") or (.BackendState == "Stopped")' >/dev/null
-# No tailnet login is performed in this test, so no route is advertised.
-# This verifies forwarding across two isolated test networks using the
-# guest's actual routing stack, not Tailscale's authenticated data plane.
+# A pristine VM must not have any subnet or default routes configured for
+# advertisement. Inspect only the relevant assertion, not the full prefs.
+tailscale debug prefs | jq -e 'has("AdvertiseRoutes") and ((.AdvertiseRoutes // []) == [])' >/dev/null
+
+# No tailnet login is performed. Verify the Linux forwarding and NAT
+# prerequisites with two isolated networks, not Tailscale's authenticated
+# data plane. Use documentation-only addresses and the disposable CI guest.
+nat_table_created=false
+firewall_active=false
 cleanup() {
+  if [[ "$nat_table_created" == true ]]; then
+    nft delete table inet ts_exit_smoke 2>/dev/null || true
+  fi
+  if [[ "$firewall_active" == true ]]; then
+    firewall-cmd --zone=trusted --remove-interface=ts-l >/dev/null 2>&1 || true
+    firewall-cmd --zone=trusted --remove-interface=ts-r >/dev/null 2>&1 || true
+  fi
   ip netns del ts-left 2>/dev/null || true
   ip netns del ts-right 2>/dev/null || true
   ip link del ts-l 2>/dev/null || true
@@ -87,19 +100,67 @@ ip link set ts-la netns ts-left
 ip link set ts-ra netns ts-right
 ip addr add 192.0.2.1/30 dev ts-l
 ip addr add 198.51.100.1/30 dev ts-r
+ip -6 addr add 2001:db8:10::1/64 dev ts-l nodad
+ip -6 addr add 2001:db8:20::1/64 dev ts-r nodad
 ip link set ts-l up
 ip link set ts-r up
 ip -n ts-left addr add 192.0.2.2/30 dev ts-la
 ip -n ts-right addr add 198.51.100.2/30 dev ts-ra
+ip -n ts-left -6 addr add 2001:db8:10::2/64 dev ts-la nodad
+ip -n ts-right -6 addr add 2001:db8:20::2/64 dev ts-ra nodad
 ip -n ts-left link set ts-la up
 ip -n ts-right link set ts-ra up
 ip -n ts-left route add default via 192.0.2.1
 ip -n ts-right route add default via 198.51.100.1
-# If the upstream host firewall is active, allow just these disposable
-# interfaces, in runtime configuration only. Their removal cleans up the links.
+ip -n ts-left -6 route add default via 2001:db8:10::1
+ip -n ts-right -6 route add default via 2001:db8:20::1
+
+# Allow just these disposable interfaces when firewalld is active. Only
+# temporary runtime configuration is changed; cleanup also removes it.
 if systemctl is-active --quiet firewalld.service; then
+  firewall_active=true
   firewall-cmd --zone=trusted --add-interface=ts-l
   firewall-cmd --zone=trusted --add-interface=ts-r
 fi
-ip netns exec ts-left ping -c 3 -W 2 198.51.100.2
-echo "Guest boot, forwarding and security checks passed."
+
+# First check bidirectional routing without our test NAT rules.
+ip netns exec ts-left ping -4 -e 101 -c 3 -W 2 198.51.100.2
+ip netns exec ts-left ping -6 -e 101 -c 3 -W 2 2001:db8:20::2
+
+# Simulate a WAN destination that has no route back to the client subnet.
+# Any successful new echo flow now requires source NAT for the reply.
+ip -n ts-right route del default via 198.51.100.1
+ip -n ts-right -6 route del default via 2001:db8:20::1
+if ip -n ts-right -4 route get 192.0.2.2 >/dev/null 2>&1 ||
+   ip -n ts-right -6 route get 2001:db8:10::2 >/dev/null 2>&1; then
+  echo "The synthetic WAN unexpectedly has a route to the client." >&2
+  exit 1
+fi
+
+# Dedicated temporary table, scoped to the test egress interface and
+# synthetic addresses. Never flush the guest firewall or touch its uplink.
+if nft list table inet ts_exit_smoke >/dev/null 2>&1; then
+  echo "Unexpected existing exit-node test table." >&2
+  exit 1
+fi
+nft -f - <<'NFT'
+table inet ts_exit_smoke {
+  chain postrouting {
+    type nat hook postrouting priority srcnat - 5; policy accept;
+    oifname "ts-r" ip saddr 192.0.2.0/30 ip daddr 198.51.100.2 counter masquerade
+    oifname "ts-r" ip6 saddr 2001:db8:10::/64 ip6 daddr 2001:db8:20::2 counter masquerade
+  }
+}
+NFT
+nat_table_created=true
+
+# Use new ICMP identifiers so no earlier connection-tracking entry is reused.
+ip netns exec ts-left ping -4 -e 102 -c 3 -W 2 198.51.100.2
+ip netns exec ts-left ping -6 -e 102 -c 3 -W 2 2001:db8:20::2
+# NAT chains are consulted for the first packet of each new flow. Require hits
+# on both rules, in addition to the successful replies and missing WAN routes.
+nft -j list chain inet ts_exit_smoke postrouting | jq -e '
+  [.nftables[] | .rule? // empty | .expr[] | .counter? // empty | .packets] |
+  length == 2 and all(.[]; . > 0)
+' >/dev/null
+echo "Guest boot, dual-stack forwarding, NAT and security checks passed."
