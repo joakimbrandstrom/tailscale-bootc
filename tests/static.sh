@@ -13,8 +13,15 @@ fi
 grep -qx 'COPY --from=tailscale-builder /out/root/usr/bin/tailscaled /usr/bin/tailscaled' Containerfile
 grep -qx 'net.ipv4.ip_forward = 1' config/90-tailscale-forwarding.conf
 grep -qx 'net.ipv6.conf.all.forwarding = 1' config/90-tailscale-forwarding.conf
+grep -qx 'AuthenticationMethods publickey' config/00-appliance.conf
+grep -qx 'PubkeyAuthentication yes' config/00-appliance.conf
 grep -qx 'PasswordAuthentication no' config/00-appliance.conf
+grep -qx 'KbdInteractiveAuthentication no' config/00-appliance.conf
+grep -qx 'GSSAPIAuthentication no' config/00-appliance.conf
+grep -qx 'HostbasedAuthentication no' config/00-appliance.conf
 grep -qx 'PermitRootLogin no' config/00-appliance.conf
+grep -qx 'ssh_pwauth: false' config/99-appliance.cfg
+grep -qx 'disable_root: true' config/99-appliance.cfg
 grep -q 'systemctl mask bootc-fetch-apply-updates.timer' Containerfile
 ! grep -R -E 'tskey-(auth|api|client)-[a-zA-Z0-9]+' config examples
 echo "Static checks passed."

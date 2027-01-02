@@ -15,7 +15,8 @@ before the first downloadable VM image and stable OCI image are available.
 - IPv4 and IPv6 forwarding for subnet routing and optional internet egress;
   SELinux remains enforcing.
 - QEMU guest agent and Cloud-init (NoCloud / ConfigDrive).
-- SSH public-key access; password authentication and direct root login disabled.
+- SSH public-key-only access; password, keyboard-interactive, GSSAPI, host-based
+  authentication and direct root login disabled.
 - GitHub Actions for builds, vulnerability scanning, CycloneDX SBOM, QEMU boot
   testing, signed OCI images and compressed QCOW2 releases.
 - No tailnet, authentication key, subnet selection or personal network configuration
@@ -47,6 +48,31 @@ qm importdisk <VMID> tailscale-bootc-x86_64.qcow2 <STORAGE>
 
 Attach the resulting unused disk, select it as the boot device, and enable the
 guest agent and Cloud-init in Proxmox before first boot.
+
+### SSH key-only access
+
+The image configures OpenSSH in `/etc/ssh/sshd_config.d/00-appliance.conf`.
+It explicitly requires public-key authentication
+(`AuthenticationMethods publickey`), disables password and interactive
+authentication, and rejects direct root logins, including with a key.
+Provision a non-root user and its public key through Proxmox Cloud-init
+before the first boot. Do not copy the private key to the VM or set a
+Cloud-init SSH password. Use the same key-based OpenSSH access over the
+LAN or Tailscale; this image does not enable the separate Tailscale SSH
+feature.
+
+After provisioning, verify the effective configuration:
+
+```bash
+sudo sshd -T | grep -E '^(authenticationmethods|pubkeyauthentication|passwordauthentication|kbdinteractiveauthentication|gssapiauthentication|hostbasedauthentication|permitrootlogin) '
+```
+
+Expect `authenticationmethods publickey`, `pubkeyauthentication yes` and
+`no` for the other listed settings. Keep Proxmox console/rescue access
+available and verify a valid key login before upgrading an existing VM.
+The deployment policy applies to the image's default OpenSSH configuration;
+an administrator with root access or custom Cloud-init/SSH configuration
+can still change persistent `/etc` settings.
 
 ### Configure routing
 
@@ -290,9 +316,12 @@ QEMU overlay and NoCloud seed with an ephemeral SSH key; the released disk
 is unchanged. The guest test checks SELinux, forwarding sysctls, Tailscale
 and guest-agent service health, Cloud-init provisioning, the embedded update
 channel, and that no routes (including exit-node defaults) are advertised by
-a fresh VM. It verifies IPv4 and IPv6 packet forwarding between isolated
-virtual interfaces, then simulates internet egress: a synthetic WAN peer has
-no return routes to the client, so ICMP replies require source NAT. The test
+a fresh VM. CI establishes a public-key-only SSH connection, verifies the
+effective SSH configuration after Cloud-init and requires the live SSH
+server to reject a fresh connection without a key while advertising only
+the public-key method. It also verifies IPv4 and IPv6 packet forwarding
+between isolated virtual interfaces, then simulates internet egress: a
+synthetic WAN peer has no return routes to the client, so ICMP replies require source NAT. The test
 checks temporary nftables masquerade counters for both address families.
 All test networking and rules are removed; the release disk is unchanged.
 
