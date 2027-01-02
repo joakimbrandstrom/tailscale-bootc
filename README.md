@@ -1,6 +1,7 @@
 # Tailscale bootc
 
-An image-mode Linux VM appliance for running a dedicated Tailscale subnet router.
+An image-mode Linux VM appliance for running a dedicated Tailscale subnet router,
+with optional exit-node support.
 The full OS is delivered through an OCI image; upgrades are transactional and
 do not require installing packages on a live VM.
 
@@ -11,13 +12,14 @@ before the first downloadable VM image and stable OCI image are available.
 
 - Fedora 45 bootc x86_64 base with current Fedora package updates.
 - Tailscale built from a reviewed upstream stable source tag and commit, with patched Go dependencies, started as a native systemd service.
-- IPv4 and IPv6 forwarding; SELinux remains enforcing.
+- IPv4 and IPv6 forwarding for subnet routing and optional internet egress;
+  SELinux remains enforcing.
 - QEMU guest agent and Cloud-init (NoCloud / ConfigDrive).
 - SSH public-key access; password authentication and direct root login disabled.
 - GitHub Actions for builds, vulnerability scanning, CycloneDX SBOM, QEMU boot
   testing, signed OCI images and compressed QCOW2 releases.
 - No tailnet, authentication key, subnet selection or personal network configuration
-  in the image.
+  in the image. Exit-node advertisement is disabled by default.
 
 ## Install on Proxmox
 
@@ -72,6 +74,71 @@ authentication key at deployment time through your secret-management
 mechanism, never through an image layer or repository. Keep the node state
 (`/var/lib/tailscale`) private and persistent. Do not clone an already
 enrolled disk: cloned nodes must enroll independently.
+
+### Use the VM as an exit node (opt-in)
+
+The same VM can act as a subnet router, an exit node, or both. The image
+already enables IPv4 and IPv6 forwarding and includes nftables. No additional
+packages or separate image are needed. Exit-node advertisement is off until
+you explicitly enable it.
+
+1. Enroll the VM in your tailnet as described above, then run:
+
+   ```bash
+   sudo tailscale set --advertise-exit-node
+   sudo tailscale status
+   ```
+
+   The command preserves any existing advertised subnet routes.
+2. In the [Tailscale admin console](https://login.tailscale.com/admin/machines),
+   select the VM, edit its route settings, and approve its use as an exit node.
+   Approve subnet routes separately if the VM also provides subnet access.
+3. Review your tailnet policy. If you use custom grants or ACLs, authorize
+   only the intended users/devices to access `autogroup:internet`.
+   Keep access to internal subnets and to the VM itself separately restricted.
+   For details, see [Tailscale's exit-node configuration guide](https://tailscale.com/docs/features/exit-nodes/configure).
+4. On each client, select the approved exit node in the Tailscale app. On
+   Linux, replace the placeholder with the VM's Tailscale IP:
+
+   ```bash
+   sudo tailscale set --exit-node=<EXIT_NODE_IP>
+   ```
+
+   Allow the client's own local LAN access only if needed (the
+   `--exit-node-allow-lan-access=true` option). This is separate from accessing
+   the subnet routes advertised through Tailscale.
+
+#### Verify internet egress
+
+- Before and after selecting the exit node, check the client's public IPv4
+  address using a trusted IP-check service. It should use the VM's expected
+  upstream egress address when the exit node is selected.
+- If the upstream network provides IPv6 internet access, verify IPv6 egress
+  the same way. On the VM, check that `ip -6 route show default` reports a
+  usable default route. Forwarding alone does not provide upstream IPv6.
+- Verify DNS resolution and access to intended subnet routes from an
+  authorized client. Check that unauthorized users cannot access protected
+  subnets or use the exit node.
+- Keep upstream firewall rules restrictive. If firewalld interferes with
+  masquerading, consult the configuration guide above and scope any
+  workaround to the intended egress zone. Do not disable the firewall.
+- If the VM uses a dedicated VLAN routed through an upstream VPN, independently
+  verify the expected VPN egress address, DNS and IPv6 behaviour. Test that
+  internet traffic cannot fall back to the normal WAN when the upstream
+  VPN is unavailable. The image itself does not configure or enforce this
+  upstream policy.
+
+To stop advertising the exit node without changing subnet routes:
+
+```bash
+sudo tailscale set --advertise-exit-node=false
+```
+
+To stop using an exit node on a Linux client:
+
+```bash
+sudo tailscale set --exit-node=
+```
 
 ## Verify the published artifacts
 
@@ -222,9 +289,18 @@ No publishing credentials are needed to run tests. CI creates a temporary
 QEMU overlay and NoCloud seed with an ephemeral SSH key; the released disk
 is unchanged. The guest test checks SELinux, forwarding sysctls, Tailscale
 and guest-agent service health, Cloud-init provisioning, the embedded update
-channel, and packet forwarding across isolated virtual interfaces. It does
-not authenticate to Tailscale or test real tailnet grants, exit nodes,
-throughput or Proxmox/UniFi integration.
+channel, and that no routes (including exit-node defaults) are advertised by
+a fresh VM. It verifies IPv4 and IPv6 packet forwarding between isolated
+virtual interfaces, then simulates internet egress: a synthetic WAN peer has
+no return routes to the client, so ICMP replies require source NAT. The test
+checks temporary nftables masquerade counters for both address families.
+All test networking and rules are removed; the release disk is unchanged.
+
+This checks the guest's Linux routing and NAT prerequisites, not Tailscale's
+authenticated data plane or its own dynamically generated firewall rules.
+CI does not log in to a tailnet or use real internet traffic for this test.
+Tailnet grants, client exit-node selection, DNS, throughput and Proxmox/UniFi
+integration require deployment-time validation (see the exit-node guide above).
 
 The guest test requires completed NoCloud provisioning and the requested
 effective hostname. Fedora Cloud-init may report a recoverable hostname
@@ -404,6 +480,8 @@ storage expansion separately.
 
 - [Tailscale for Linux](https://tailscale.com/docs/install/linux)
 - [Tailscale subnet routers](https://tailscale.com/docs/features/subnet-routers)
+- [Configure an exit node](https://tailscale.com/docs/features/exit-nodes/configure)
+- [Use an exit node](https://tailscale.com/docs/features/exit-nodes/use)
 - [Tailscale stable packages](https://pkgs.tailscale.com/stable/)
 - [bootc](https://github.com/bootc-dev/bootc)
 - [OSBuild image-builder](https://github.com/osbuild/image-builder)
