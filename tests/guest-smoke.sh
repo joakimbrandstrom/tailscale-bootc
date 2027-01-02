@@ -64,6 +64,21 @@ if [[ "$cloud_init_rc" == 2 ]]; then
   echo "Accepted only the known recoverable hostname warning; effective hostname verified: $actual_hostname."
 fi
 set -x
+# Check the actual effective OpenSSH policy after Cloud-init has completed.
+# Test both the provisioned user and root, including connection Match rules
+# applicable to the QEMU user-mode networking/host-forward path.
+for ssh_user in ci root; do
+  effective_ssh=$(sshd -T -C "user=$ssh_user,host=localhost,addr=10.0.2.2,laddr=10.0.2.15,lport=22" | \
+    grep -E '^(authenticationmethods|pubkeyauthentication|passwordauthentication|kbdinteractiveauthentication|gssapiauthentication|hostbasedauthentication|permitrootlogin) ')
+  for setting in 'authenticationmethods publickey' 'pubkeyauthentication yes' \
+    'passwordauthentication no' 'kbdinteractiveauthentication no' \
+    'gssapiauthentication no' 'hostbasedauthentication no' 'permitrootlogin no'; do
+    if ! grep -Fxq "$setting" <<< "$effective_ssh"; then
+      echo "Effective SSH policy for $ssh_user is missing: $setting" >&2
+      exit 1
+    fi
+  done
+done
 bootc status --json | jq -e --arg target "$target" '.. | strings | select(. == $target)' >/dev/null
 tailscale version
 # Verify the actual local daemon socket without authenticating to a tailnet.

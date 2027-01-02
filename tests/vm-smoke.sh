@@ -49,12 +49,16 @@ qemu-system-x86_64 "${accel[@]}" -m 4096 -smp 2 \
   -chardev socket,id=qga,path="$tmp/qga.sock",server=on,wait=off \
   -device virtserialport,chardev=qga,name=org.qemu.guest_agent.0 &
 qemu_pid=$!
-ssh_opts=(-i "$tmp/id_ed25519" -p 2222 -o BatchMode=yes -o ConnectTimeout=5
-  -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="$tmp/known_hosts")
+# Ignore the runner's SSH config and agent so only the test key is usable.
+ssh_opts=(-F /dev/null -p 2222 -o BatchMode=yes -o ConnectTimeout=5
+  -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="$tmp/known_hosts"
+  -o IdentitiesOnly=yes -o IdentityAgent=none)
+key_opts=(-i "$tmp/id_ed25519" -o PreferredAuthentications=publickey
+  -o PasswordAuthentication=no -o KbdInteractiveAuthentication=no)
 ready=false
 for ((i=0; i<180; i++)); do
   kill -0 "$qemu_pid" || exit 1
-  if ssh "${ssh_opts[@]}" ci@127.0.0.1 'true' 2>/dev/null; then
+  if ssh "${ssh_opts[@]}" "${key_opts[@]}" ci@127.0.0.1 'true' 2>/dev/null; then
     ready=true
     break
   fi
@@ -62,15 +66,29 @@ for ((i=0; i<180; i++)); do
 done
 "$ready" || { echo "Guest SSH did not become ready" >&2; exit 1; }
 # Send script via stdin. The target is a fixed registry reference in CI.
-if ssh "${ssh_opts[@]}" ci@127.0.0.1 sudo bash -s -- "$target" "$expected_hostname" < tests/guest-smoke.sh; then
-  echo "VM smoke test passed."
+if ssh "${ssh_opts[@]}" "${key_opts[@]}" ci@127.0.0.1 sudo bash -s -- "$target" "$expected_hostname" < tests/guest-smoke.sh; then
+  # The prior key-only login proves the server is reachable. Now connect
+  # without offering an authentication credential and require the live
+  # server to advertise exactly publickey, not password or keyboard-interactive.
+  rejected_rc=0
+  rejected=$(LC_ALL=C ssh "${ssh_opts[@]}" -o PubkeyAuthentication=no \
+    -o PreferredAuthentications=none ci@127.0.0.1 true 2>&1) || rejected_rc=$?
+  # OpenSSH may terminate its error line with CRLF.
+  rejected=${rejected//$'\r'/}
+  if [[ "$rejected_rc" != 255 ]] ||
+     ! grep -Fxq 'ci@127.0.0.1: Permission denied (publickey).' <<< "$rejected"; then
+    echo "Expected the live SSH server to reject login without a key and offer only publickey." >&2
+    printf '%s\n' "$rejected" >&2
+    exit 1
+  fi
+  echo "VM smoke test passed (SSH public-key-only policy verified)."
 else
   rc=$?
   # This is an isolated CI guest with disposable credentials. Capture relevant
   # services to diagnose any remaining failure without modifying the VM.
-  ssh "${ssh_opts[@]}" ci@127.0.0.1 sudo journalctl -b --no-pager -n 120 \
+  ssh "${ssh_opts[@]}" "${key_opts[@]}" ci@127.0.0.1 sudo journalctl -b --no-pager -n 120 \
     -u cloud-init-local.service -u cloud-init-network.service -u cloud-init-main.service \
     -u cloud-config.service -u cloud-final.service -u systemd-hostnamed.service \
-    -u tailscaled.service || true
+    -u tailscaled.service -u sshd.service || true
   exit "$rc"
 fi
