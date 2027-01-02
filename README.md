@@ -1,12 +1,20 @@
 # Tailscale bootc
 
+[![Build and release](https://github.com/joakimbrandstrom/tailscale-bootc/actions/workflows/release.yaml/badge.svg?branch=main)](https://github.com/joakimbrandstrom/tailscale-bootc/actions/workflows/release.yaml?query=branch%3Amain)
+[![Latest release](https://img.shields.io/github/v/release/joakimbrandstrom/tailscale-bootc?sort=date&display_name=tag)](https://github.com/joakimbrandstrom/tailscale-bootc/releases/latest)
+
+[![Quality Gate Status](https://sonarcloud.io/api/project_badges/measure?project=joakimbrandstrom_tailscale-bootc&metric=alert_status)](https://sonarcloud.io/dashboard?id=joakimbrandstrom_tailscale-bootc&branch=main)
+[![Security Rating](https://sonarcloud.io/api/project_badges/measure?project=joakimbrandstrom_tailscale-bootc&metric=security_rating)](https://sonarcloud.io/dashboard?id=joakimbrandstrom_tailscale-bootc&branch=main)
+[![Reliability Rating](https://sonarcloud.io/api/project_badges/measure?project=joakimbrandstrom_tailscale-bootc&metric=reliability_rating)](https://sonarcloud.io/dashboard?id=joakimbrandstrom_tailscale-bootc&branch=main)
+[![Maintainability Rating](https://sonarcloud.io/api/project_badges/measure?project=joakimbrandstrom_tailscale-bootc&metric=sqale_rating)](https://sonarcloud.io/dashboard?id=joakimbrandstrom_tailscale-bootc&branch=main)
+
 An image-mode Linux VM appliance for running a dedicated Tailscale subnet router,
 with optional exit-node support.
 The full OS is delivered through an OCI image; upgrades are transactional and
 do not require installing packages on a live VM.
 
-**Status:** initial implementation. The release workflow must finish successfully
-before the first downloadable VM image and stable OCI image are available.
+Download the latest tested VM image and release assets from
+[GitHub Releases](https://github.com/joakimbrandstrom/tailscale-bootc/releases/latest).
 
 ## What's included
 
